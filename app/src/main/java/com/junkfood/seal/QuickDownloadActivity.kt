@@ -1,9 +1,12 @@
 package com.junkfood.seal
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.junkfood.seal.ui.common.LocalDarkTheme
+import com.junkfood.seal.ui.common.Route
 import com.junkfood.seal.ui.common.SettingsProvider
 import com.junkfood.seal.ui.page.downloadv2.configure.Config
 import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialog
@@ -28,12 +32,11 @@ import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel.Se
 import com.junkfood.seal.ui.page.downloadv2.configure.FormatPage
 import com.junkfood.seal.ui.page.downloadv2.configure.PlaylistSelectionPage
 import com.junkfood.seal.ui.theme.SealTheme
+import com.junkfood.seal.util.DiagnosticAction
 import com.junkfood.seal.util.DownloadUtil
-import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.matchUrlFromSharedText
-import com.junkfood.seal.util.setLanguage
+import com.junkfood.seal.util.wrapContextWithAppLocale
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import org.koin.androidx.viewmodel.ext.android.getViewModel
 
 private const val TAG = "QuickDownloadActivity"
@@ -41,19 +44,26 @@ private const val TAG = "QuickDownloadActivity"
 class QuickDownloadActivity : ComponentActivity() {
     private var sharedUrlCached: String = ""
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(wrapContextWithAppLocale(newBase))
+    }
+
     private fun Intent.getSharedURL(): String? {
         val intent = this
 
         return when (intent.action) {
             Intent.ACTION_VIEW -> {
-                intent.dataString
+                intent.dataString?.let { matchUrlFromSharedText(it) }?.takeIf { it.isNotEmpty() }
             }
 
             Intent.ACTION_SEND -> {
-                intent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedContent ->
-                    intent.removeExtra(Intent.EXTRA_TEXT)
-                    matchUrlFromSharedText(sharedContent)
-                }
+                intent
+                    .getStringExtra(Intent.EXTRA_TEXT)
+                    ?.let { sharedContent ->
+                        intent.removeExtra(Intent.EXTRA_TEXT)
+                        matchUrlFromSharedText(sharedContent)
+                    }
+                    ?.takeIf { it.isNotEmpty() }
             }
 
             else -> {
@@ -69,8 +79,10 @@ class QuickDownloadActivity : ComponentActivity() {
 
         if (sharedUrlCached.isEmpty()) {
             finish()
+            return
         }
 
+        App.refreshLocalizedContext()
         App.startService()
 
         enableEdgeToEdge()
@@ -86,10 +98,6 @@ class QuickDownloadActivity : ComponentActivity() {
             } else {
                 setType(WindowManager.LayoutParams.TYPE_SYSTEM_ALERT)
             }
-        }
-
-        if (Build.VERSION.SDK_INT < 33) {
-            runBlocking { setLanguage(PreferenceUtil.getLocaleFromPreference()) }
         }
 
         val viewModel: DownloadDialogViewModel = getViewModel()
@@ -137,6 +145,33 @@ class QuickDownloadActivity : ComponentActivity() {
                             config = Config(),
                             preferences = preferences,
                             onPreferencesUpdate = { preferences = it },
+                            onDiagnosticAction = { action ->
+                                when (action) {
+                                    DiagnosticAction.OPEN_STORAGE_PERMISSION -> {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                            runCatching {
+                                                startActivity(
+                                                    Intent(
+                                                            Settings
+                                                                .ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
+                                                        )
+                                                        .setData(Uri.parse("package:$packageName"))
+                                                )
+                                            }
+                                        }
+                                    }
+                                    DiagnosticAction.UPDATE_YTDLP,
+                                    DiagnosticAction.OPEN_TROUBLESHOOTING ->
+                                        openMainRoute(Route.TROUBLESHOOTING)
+                                    DiagnosticAction.OPEN_COOKIES ->
+                                        openMainRoute(Route.COOKIE_PROFILE)
+                                    DiagnosticAction.OPEN_DIRECTORY_SETTINGS ->
+                                        openMainRoute(Route.DOWNLOAD_DIRECTORY)
+                                    DiagnosticAction.OPEN_NETWORK_SETTINGS ->
+                                        openMainRoute(Route.NETWORK_PREFERENCES)
+                                    DiagnosticAction.NONE -> {}
+                                }
+                            },
                             onActionPost = { viewModel.postAction(it) },
                         )
                     }
@@ -165,5 +200,14 @@ class QuickDownloadActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun openMainRoute(route: String) {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_TARGET_ROUTE, route)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        finish()
     }
 }

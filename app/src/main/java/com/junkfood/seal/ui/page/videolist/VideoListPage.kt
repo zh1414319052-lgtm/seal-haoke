@@ -8,10 +8,13 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,10 +29,12 @@ import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.ModalBottomSheetValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Search
@@ -53,6 +58,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -65,6 +71,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -92,13 +99,18 @@ import com.junkfood.seal.ui.common.LocalWindowWidthState
 import com.junkfood.seal.ui.component.BackButton
 import com.junkfood.seal.ui.component.CheckBoxItem
 import com.junkfood.seal.ui.component.ConfirmButton
+import com.junkfood.seal.ui.component.DeepSeaCircleIconButton
+import com.junkfood.seal.ui.component.DeepSeaTopBar
 import com.junkfood.seal.ui.component.DismissButton
+import com.junkfood.seal.ui.component.FloatingDockClearanceDp
+import com.junkfood.seal.ui.component.LocalSetFloatingDockHidden
 import com.junkfood.seal.ui.component.MediaListItem
 import com.junkfood.seal.ui.component.SealDialog
 import com.junkfood.seal.ui.component.SealSearchBar
 import com.junkfood.seal.ui.component.VideoFilterChip
 import com.junkfood.seal.ui.svg.DynamicColorImageVectors
 import com.junkfood.seal.ui.svg.drawablevectors.videoSteaming
+import com.junkfood.seal.ui.theme.LocalDeepSeaPalette
 import com.junkfood.seal.util.AUDIO_REGEX
 import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.ToastUtil
@@ -109,13 +121,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
 
+private val AudioFileRegex = Regex(AUDIO_REGEX)
+
 fun DownloadedVideoInfo.filterByType(
     videoFilter: Boolean = false,
     audioFilter: Boolean = true,
 ): Boolean {
     return if (!(videoFilter || audioFilter)) true
-    else if (audioFilter) this.videoPath.contains(Regex(AUDIO_REGEX))
-    else !this.videoPath.contains(Regex(AUDIO_REGEX))
+    else if (audioFilter) AudioFileRegex.containsMatchIn(this.videoPath)
+    else !AudioFileRegex.containsMatchIn(this.videoPath)
 }
 
 fun DownloadedVideoInfo.filterSort(
@@ -134,7 +148,14 @@ private const val TAG = "VideoListPage"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBack: () -> Unit) {
+fun VideoListPage(
+    viewModel: VideoListViewModel = koinViewModel(),
+    onMenuOpen: (() -> Unit)? = null,
+    onNavigateBack: () -> Unit,
+) {
+    val palette = LocalDeepSeaPalette.current
+    val isExpanded = LocalWindowWidthState.current == WindowWidthSizeClass.Expanded
+    val setFloatingDockHidden = LocalSetFloatingDockHidden.current
     val viewState by viewModel.stateFlow.collectAsStateWithLifecycle()
     val fullVideoList by viewModel.videoListFlow.collectAsStateWithLifecycle(emptyList())
     val searchedVideoList by
@@ -169,6 +190,7 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
 
     var showExportDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
+    var missingItemsToClean by remember { mutableStateOf<List<DownloadedVideoInfo>?>(null) }
 
     val lazyListState = rememberLazyListState()
 
@@ -211,11 +233,14 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
     val selectedItemIds = remember(videoList, viewState) { mutableStateListOf<Int>() }
 
     LaunchedEffect(isSelectEnabled) {
+        setFloatingDockHidden(isSelectEnabled)
         if (!isSelectEnabled) {
             delay(200)
             selectedItemIds.clear()
         }
     }
+
+    DisposableEffect(Unit) { onDispose { setFloatingDockHidden(false) } }
 
     val selectedVideoCount =
         remember(selectedItemIds.size) {
@@ -281,49 +306,61 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
     }
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = Modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
         topBar = {
-            LargeTopAppBar(
-                title = {
-                    Text(modifier = Modifier, text = stringResource(R.string.downloads_history))
-                },
-                navigationIcon = { BackButton { onNavigateBack() } },
-                actions = {
-                    Row {
-                        if (fullVideoList.isNotEmpty()) {
-                            IconToggleButton(
-                                modifier = Modifier,
-                                onCheckedChange = {
-                                    view.slightHapticFeedback()
-                                    viewModel.toggleSearch(it)
-                                    if (it) {
-                                        scope.launch {
-                                            delay(50)
-                                            lazyListState.animateScrollToItem(0)
-                                        }
-                                    }
-                                },
-                                checked = viewState.isSearching,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Search,
-                                    contentDescription = stringResource(R.string.search),
-                                )
-                            }
+            DeepSeaTopBar(
+                title = stringResource(R.string.downloads_history),
+                subtitle = stringResource(R.string.app_name),
+                navigationIcon =
+                    if (!isExpanded && onMenuOpen != null) {
+                        {
+                            DeepSeaCircleIconButton(
+                                onClick = onMenuOpen,
+                                contentDescription =
+                                    stringResource(R.string.show_navigation_drawer),
+                                icon = Icons.Outlined.Menu,
+                            )
                         }
-                        var expanded by remember { mutableStateOf(false) }
-                        Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
-                            IconButton(onClick = { expanded = true }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.MoreVert,
-                                    contentDescription =
-                                        stringResource(id = R.string.show_more_actions),
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = expanded,
-                                onDismissRequest = { expanded = false },
-                            ) {
+                    } else if (!isExpanded) {
+                        { BackButton { onNavigateBack() } }
+                    } else null,
+                actions = {
+                    if (fullVideoList.isNotEmpty()) {
+                        DeepSeaCircleIconButton(
+                            onClick = {
+                                val next = !viewState.isSearching
+                                view.slightHapticFeedback()
+                                viewModel.toggleSearch(next)
+                                if (next) {
+                                    scope.launch {
+                                        delay(50)
+                                        lazyListState.animateScrollToItem(0)
+                                    }
+                                }
+                            },
+                            contentDescription = stringResource(R.string.search),
+                            icon = Icons.Outlined.Search,
+                            tint =
+                                if (viewState.isSearching) palette.accentPrimary
+                                else palette.textPrimary,
+                        )
+                    }
+                    var expanded by remember { mutableStateOf(false) }
+                    Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
+                        DeepSeaCircleIconButton(
+                            onClick = { expanded = true },
+                            contentDescription = stringResource(id = R.string.show_more_actions),
+                            icon = Icons.Outlined.MoreVert,
+                        )
+                        DropdownMenu(
+                            expanded = expanded,
+                            onDismissRequest = { expanded = false },
+                            containerColor = palette.surfaceMenu,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, palette.borderSubtle),
+                            tonalElevation = 0.dp,
+                        ) {
                                 if (visibleItemCount.intValue > 0) {
                                     DropdownMenuItem(
                                         leadingIcon = {
@@ -357,11 +394,45 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
                                         expanded = false
                                     },
                                 )
+                                if (fullVideoList.isNotEmpty()) {
+                                    DropdownMenuItem(
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Outlined.DeleteSweep,
+                                                contentDescription = null,
+                                            )
+                                        },
+                                        text = {
+                                            Text(
+                                                text =
+                                                    stringResource(
+                                                        id = R.string.clean_missing_records
+                                                    )
+                                            )
+                                        },
+                                        onClick = {
+                                            expanded = false
+                                            scope.launch(Dispatchers.IO) {
+                                                val missing =
+                                                    fullVideoList.filterNot {
+                                                        FileUtil.isFileExists(it.videoPath)
+                                                    }
+                                                withContext(Dispatchers.Main) {
+                                                    if (missing.isEmpty()) {
+                                                        ToastUtil.makeToast(
+                                                            R.string.no_missing_records
+                                                        )
+                                                    } else {
+                                                        missingItemsToClean = missing
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         }
-                    }
                 },
-                scrollBehavior = scrollBehavior,
             )
         },
         bottomBar = {
@@ -370,7 +441,11 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
                 enter = expandVertically(),
                 exit = shrinkVertically(),
             ) {
-                BottomAppBar(modifier = Modifier) {
+                BottomAppBar(
+                    modifier = Modifier,
+                    containerColor = palette.surfaceTrack,
+                    tonalElevation = 0.dp,
+                ) {
                     val selectAllText = stringResource(R.string.select_all)
                     TriStateCheckbox(
                         modifier = Modifier.semantics { this.contentDescription = selectAllText },
@@ -446,7 +521,18 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
                 else -> 1
             }
         val span: (LazyGridItemSpanScope) -> GridItemSpan = { GridItemSpan(cellCount) }
-        LazyColumn(modifier = Modifier, state = lazyListState, contentPadding = innerPadding) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = lazyListState,
+            contentPadding =
+                PaddingValues(
+                    top = innerPadding.calculateTopPadding(),
+                    bottom =
+                        innerPadding.calculateBottomPadding() +
+                            if (!isSelectEnabled && !isExpanded) FloatingDockClearanceDp else 16.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             if (fullVideoList.isNotEmpty()) {
                 item {
                     Column {
@@ -465,7 +551,7 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
             }
             for (info in videoList) {
 
-                item(key = info.id, contentType = { info.videoPath.contains(AUDIO_REGEX) }) {
+                item(key = info.id, contentType = { AudioFileRegex.containsMatchIn(info.videoPath) }) {
                     with(info) {
                         AnimatedVisibility(
                             modifier = Modifier,
@@ -474,7 +560,7 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
                             enter = expandVertically() + fadeIn(),
                         ) {
                             MediaListItem(
-                                modifier = Modifier,
+                                modifier = Modifier.padding(horizontal = 16.dp),
                                 title = videoTitle,
                                 author = videoAuthor,
                                 thumbnailUrl = thumbnailUrl,
@@ -577,6 +663,35 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
                 }
             },
             dismissButton = { DismissButton { showRemoveMultipleItemsDialog = false } },
+        )
+    }
+
+    if (missingItemsToClean != null) {
+        val itemsToDelete = missingItemsToClean!!
+        SealDialog(
+            onDismissRequest = { missingItemsToClean = null },
+            icon = { Icon(Icons.Outlined.DeleteSweep, null) },
+            title = { Text(stringResource(R.string.clean_missing_records)) },
+            text = {
+                Text(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    text =
+                        stringResource(
+                            R.string.clean_missing_records_confirm,
+                            itemsToDelete.size,
+                        ),
+                )
+            },
+            dismissButton = { DismissButton { missingItemsToClean = null } },
+            confirmButton = {
+                ConfirmButton {
+                    viewModel.deleteDownloadHistory(itemsToDelete, deleteFile = false)
+                    ToastUtil.makeToast(
+                        context.getString(R.string.clean_missing_records_done, itemsToDelete.size)
+                    )
+                    missingItemsToClean = null
+                }
+            },
         )
     }
 

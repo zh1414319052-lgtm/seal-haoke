@@ -132,7 +132,7 @@ fun YtdlpUpdateChannelDialog(modifier: Modifier = Modifier, onDismissRequest: ()
                     DialogSingleChoiceItem(
                         text = "yt-dlp",
                         selected = ytdlpUpdateChannel == YT_DLP_STABLE,
-                        label = "Stable",
+                        label = stringResource(R.string.channel_stable),
                     ) {
                         ytdlpUpdateChannel = YT_DLP_STABLE
                     }
@@ -141,7 +141,7 @@ fun YtdlpUpdateChannelDialog(modifier: Modifier = Modifier, onDismissRequest: ()
                     DialogSingleChoiceItem(
                         text = "yt-dlp-nightly-builds",
                         selected = ytdlpUpdateChannel == YT_DLP_NIGHTLY,
-                        label = "Nightly",
+                        label = stringResource(R.string.channel_nightly),
                         labelContainerColor = MaterialTheme.colorScheme.tertiary,
                     ) {
                         ytdlpUpdateChannel = YT_DLP_NIGHTLY

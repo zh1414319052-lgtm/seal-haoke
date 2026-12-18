@@ -2,9 +2,13 @@ package com.junkfood.seal.ui.page.downloadv2
 
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.rememberSplineBasedDecay
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.horizontalScroll
@@ -32,15 +36,25 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.ClearAll
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -102,6 +116,15 @@ import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
 import com.junkfood.seal.ui.common.LocalDarkTheme
 import com.junkfood.seal.ui.common.LocalFixedColorRoles
 import com.junkfood.seal.ui.common.LocalWindowWidthState
+import com.junkfood.seal.ui.common.Route
+import com.junkfood.seal.ui.component.ConfirmButton
+import com.junkfood.seal.ui.component.DeepSeaCircleIconButton
+import com.junkfood.seal.ui.component.DeepSeaSegmentedTrack
+import com.junkfood.seal.ui.component.DeepSeaTopBar
+import com.junkfood.seal.ui.component.DismissButton
+import com.junkfood.seal.ui.component.ExtractAudioDialog
+import com.junkfood.seal.ui.component.FloatingDockClearanceDp
+import com.junkfood.seal.ui.component.SealDialog
 import com.junkfood.seal.ui.component.SealModalBottomSheet
 import com.junkfood.seal.ui.component.SelectionGroupDefaults
 import com.junkfood.seal.ui.component.SelectionGroupItem
@@ -115,9 +138,13 @@ import com.junkfood.seal.ui.page.downloadv2.configure.PlaylistSelectionPage
 import com.junkfood.seal.ui.page.downloadv2.configure.PreferencesMock
 import com.junkfood.seal.ui.svg.DynamicColorImageVectors
 import com.junkfood.seal.ui.svg.drawablevectors.download
+import com.junkfood.seal.ui.theme.LocalDeepSeaPalette
 import com.junkfood.seal.ui.theme.SealTheme
+import com.junkfood.seal.util.DiagnosticAction
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.FileUtil
+import com.junkfood.seal.util.LocalAudioExtractor
+import com.junkfood.seal.util.ToastUtil
 import com.junkfood.seal.util.getErrorReport
 import com.junkfood.seal.util.makeToast
 import kotlinx.coroutines.CoroutineScope
@@ -126,6 +153,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
 private const val TAG = "DownloadPageV2"
@@ -177,6 +205,8 @@ sealed interface UiAction {
 
     data class ShareFile(val filePath: String?) : UiAction
 
+    data class ExtractAudio(val filePath: String, val title: String) : UiAction
+
     data class OpenThumbnailURL(val url: String) : UiAction
 
     data object CopyVideoURL : UiAction
@@ -197,6 +227,7 @@ sealed interface UiAction {
 fun DownloadPageV2(
     modifier: Modifier = Modifier,
     onMenuOpen: (() -> Unit) = {},
+    onNavigateToRoute: (String) -> Unit = {},
     dialogViewModel: DownloadDialogViewModel,
     downloader: DownloaderV2 = koinInject(),
 ) {
@@ -205,6 +236,32 @@ fun DownloadPageV2(
     val scope = rememberCoroutineScope()
     val clipboardManager = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
+    var extractTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val handleDiagnosticAction: (DiagnosticAction) -> Unit = { action ->
+        dialogViewModel.postAction(Action.HideSheet)
+        when (action) {
+            DiagnosticAction.UPDATE_YTDLP,
+            DiagnosticAction.OPEN_TROUBLESHOOTING -> onNavigateToRoute(Route.TROUBLESHOOTING)
+            DiagnosticAction.OPEN_COOKIES -> onNavigateToRoute(Route.COOKIE_PROFILE)
+            DiagnosticAction.OPEN_DIRECTORY_SETTINGS -> onNavigateToRoute(Route.DOWNLOAD_DIRECTORY)
+            DiagnosticAction.OPEN_NETWORK_SETTINGS -> onNavigateToRoute(Route.NETWORK_PREFERENCES)
+            DiagnosticAction.OPEN_STORAGE_PERMISSION -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                                    .setData(Uri.parse("package:${context.packageName}"))
+                            )
+                        }
+                        .onFailure { onNavigateToRoute(Route.DOWNLOAD_DIRECTORY) }
+                } else {
+                    onNavigateToRoute(Route.DOWNLOAD_DIRECTORY)
+                }
+            }
+            DiagnosticAction.NONE -> {}
+        }
+    }
 
     DownloadPageImplV2(
         modifier = modifier,
@@ -214,6 +271,24 @@ fun DownloadPageV2(
             dialogViewModel.postAction(Action.ShowSheet())
         },
         onMenuOpen = onMenuOpen,
+        onOpenHistory = { onNavigateToRoute(Route.DOWNLOADS) },
+        onDiagnosticAction = handleDiagnosticAction,
+        onRetryAll = {
+            val count = downloader.retryAllRestartable()
+            if (count > 0) context.makeToast(context.getString(R.string.queue_retried_count, count))
+        },
+        onClearCompleted = {
+            val count = downloader.clearCompleted()
+            if (count > 0) context.makeToast(context.getString(R.string.queue_cleared_count, count))
+        },
+        onCancelAll = {
+            val count = downloader.cancelAllActive()
+            if (count > 0) context.makeToast(context.getString(R.string.queue_canceled_count, count))
+        },
+        onClearAll = {
+            val count = downloader.clearAll()
+            if (count > 0) context.makeToast(context.getString(R.string.queue_cleared_count, count))
+        },
     ) { task, action ->
         view.slightHapticFeedback()
         when (action) {
@@ -247,7 +322,40 @@ fun DownloadPageV2(
                     context.startActivity(Intent.createChooser(it, shareTitle))
                 }
             }
+            is UiAction.ExtractAudio -> {
+                extractTarget = action.filePath to action.title
+            }
         }
+    }
+
+    if (extractTarget != null) {
+        val (path, title) = extractTarget!!
+        ExtractAudioDialog(
+            onDismissRequest = { extractTarget = null },
+            onConfirm = { format ->
+                context.makeToast(R.string.extract_audio_started)
+                scope.launch {
+                    val result =
+                        LocalAudioExtractor.extractAudio(
+                            appContext = context.applicationContext,
+                            sourcePath = path,
+                            title = title,
+                            format = format,
+                        )
+                    withContext(Dispatchers.Main) {
+                        result
+                            .onSuccess { out ->
+                                ToastUtil.makeToast(
+                                    context.getString(R.string.extract_audio_success, out.name)
+                                )
+                            }
+                            .onFailure {
+                                ToastUtil.makeToast(R.string.extract_audio_failed)
+                            }
+                    }
+                }
+            },
+        )
     }
 
     var preferences by remember {
@@ -277,6 +385,7 @@ fun DownloadPageV2(
             config = Config(),
             preferences = preferences,
             onPreferencesUpdate = { preferences = it },
+            onDiagnosticAction = handleDiagnosticAction,
             onActionPost = { dialogViewModel.postAction(it) },
         )
     }
@@ -319,18 +428,31 @@ fun DownloadPageImplV2(
     taskDownloadStateMap: SnapshotStateMap<Task, Task.State>,
     downloadCallback: () -> Unit = {},
     onMenuOpen: (() -> Unit) = {},
+    onOpenHistory: (() -> Unit)? = null,
+    onDiagnosticAction: ((DiagnosticAction) -> Unit)? = null,
+    onRetryAll: () -> Unit = {},
+    onClearCompleted: () -> Unit = {},
+    onCancelAll: () -> Unit = {},
+    onClearAll: () -> Unit = {},
     onActionPost: (Task, UiAction) -> Unit,
 ) {
     var activeFilter by remember { mutableStateOf(Filter.All) }
-    val filteredMap by
-        remember(activeFilter) {
-            derivedStateOf { taskDownloadStateMap.filter { activeFilter.predict(it.toPair()) } }
+    val sortedEntries by
+        remember(activeFilter, taskDownloadStateMap) {
+            derivedStateOf {
+                taskDownloadStateMap.entries
+                    .filter { activeFilter.predict(it.toPair()) }
+                    .map { it.toPair() }
+                    .sortedBy { (_, state) -> state.downloadState }
+            }
         }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     var selectedTask by remember { mutableStateOf<Task?>(null) }
+    var showQueueMenu by remember { mutableStateOf(false) }
+    var showClearAllDialog by remember { mutableStateOf(false) }
     val view = LocalView.current
 
     fun showActionSheet(task: Task) {
@@ -344,21 +466,28 @@ fun DownloadPageImplV2(
 
     LaunchedEffect(selectedTask, taskDownloadStateMap.size) {
         if (!taskDownloadStateMap.contains(selectedTask)) {
-            selectedTask == null
+            selectedTask = null
         }
     }
 
+    val palette = LocalDeepSeaPalette.current
+    val windowWidthSizeClass = LocalWindowWidthState.current
+    val isExpanded = windowWidthSizeClass == WindowWidthSizeClass.Expanded
+
     Scaffold(
-        modifier = modifier.fillMaxSize().statusBarsPadding(),
-        containerColor = MaterialTheme.colorScheme.surface,
-        floatingActionButton = { FABs(modifier = Modifier, downloadCallback = downloadCallback) },
+        modifier = modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
+        floatingActionButton = {
+            if (isExpanded) {
+                FABs(modifier = Modifier, downloadCallback = downloadCallback)
+            }
+        },
     ) { windowInsetsPadding ->
         val lazyListState = rememberLazyGridState()
-        val windowWidthSizeClass = LocalWindowWidthState.current
+        val canCollapseHeader = windowWidthSizeClass == WindowWidthSizeClass.Compact
         val spacerHeight =
             with(LocalDensity.current) {
-                if (windowWidthSizeClass != WindowWidthSizeClass.Compact) 0f
-                else HeaderSpacingDp.dp.toPx()
+                if (canCollapseHeader) 4.dp.toPx() else 0f
             }
         var headerOffset by remember { mutableFloatStateOf(spacerHeight) }
         var isGridView by rememberSaveable { mutableStateOf(true) }
@@ -367,7 +496,7 @@ fun DownloadPageImplV2(
             modifier =
                 Modifier.fillMaxSize()
                     .then(
-                        if (windowWidthSizeClass != WindowWidthSizeClass.Compact) Modifier
+                        if (!canCollapseHeader) Modifier
                         else
                             Modifier.nestedScroll(
                                 connection =
@@ -382,85 +511,189 @@ fun DownloadPageImplV2(
         ) {
             CompositionLocalProvider(LocalOverscrollFactory provides null) {
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    DeepSeaTopBar(
+                        title = stringResource(R.string.download_queue),
+                        subtitle = stringResource(R.string.app_name),
+                        navigationIcon =
+                            if (!isExpanded) {
+                                {
+                                    DeepSeaCircleIconButton(
+                                        onClick = onMenuOpen,
+                                        contentDescription =
+                                            stringResource(R.string.show_navigation_drawer),
+                                        icon = Icons.Outlined.Menu,
+                                    )
+                                }
+                            } else null,
+                        actions =
+                            if (onOpenHistory != null) {
+                                {
+                                    DeepSeaCircleIconButton(
+                                        onClick = onOpenHistory,
+                                        contentDescription =
+                                            stringResource(R.string.downloads_history),
+                                        icon = Icons.Outlined.History,
+                                    )
+                                }
+                            } else null,
+                    )
                     Spacer(Modifier.height(with(LocalDensity.current) { headerOffset.toDp() }))
-                    Header(onMenuOpen = onMenuOpen, modifier = Modifier.padding(horizontal = 16.dp))
-                    SelectionGroupRow(
-                        modifier =
-                            Modifier.horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 20.dp)
-                    ) {
-                        Filter.entries.forEach { filter ->
-                            SelectionGroupItem(
-                                colors =
-                                    SelectionGroupDefaults.colors(
-                                        activeContainerColor =
-                                            LocalFixedColorRoles.current.tertiaryFixed,
-                                        activeContentColor =
-                                            LocalFixedColorRoles.current.onTertiaryFixed,
-                                    ),
-                                selected = activeFilter == filter,
-                                onClick = {
-                                    if (activeFilter == filter) {
-                                        scope.launch { lazyListState.animateScrollToItem(0) }
-                                        scope.launch {
-                                            val initialValue = headerOffset
-                                            AnimationState(initialValue = initialValue).animateTo(
-                                                spacerHeight
-                                            ) {
-                                                headerOffset = value
-                                            }
-                                        }
-                                    } else {
-                                        activeFilter = filter
+                    DeepSeaSegmentedTrack(
+                        items = Filter.entries,
+                        selectedItem = activeFilter,
+                        onSelect = { filter ->
+                            if (activeFilter == filter) {
+                                scope.launch { lazyListState.animateScrollToItem(0) }
+                                scope.launch {
+                                    AnimationState(initialValue = headerOffset).animateTo(
+                                        spacerHeight
+                                    ) {
+                                        headerOffset = value
                                     }
-                                },
-                            ) {
-                                Text(filter.label())
+                                }
+                            } else {
+                                view.slightHapticFeedback()
+                                activeFilter = filter
                             }
-                        }
-                    }
+                        },
+                        label = { it.label() },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
                     Spacer(Modifier.height(8.dp))
-                    if (headerOffset <= 0.1f && spacerHeight > 0f) {
-                        HorizontalDivider(thickness = Dp.Hairline)
+                    if (lazyListState.firstVisibleItemIndex > 0 ||
+                        lazyListState.firstVisibleItemScrollOffset > 8
+                    ) {
+                        HorizontalDivider(thickness = 1.dp, color = palette.borderDivider)
                     }
                 }
 
                 LazyVerticalGrid(
-                    modifier = Modifier,
+                    modifier = Modifier.weight(1f),
                     state = lazyListState,
                     columns = GridCells.Adaptive(240.dp),
                     contentPadding =
-                        windowInsetsPadding +
-                            PaddingValues(start = 20.dp, end = 20.dp, bottom = 80.dp),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 0.dp,
+                            bottom =
+                                windowInsetsPadding.calculateBottomPadding() +
+                                    if (isExpanded) 88.dp else FloatingDockClearanceDp,
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    if (filteredMap.isNotEmpty()) {
+                    if (sortedEntries.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             val videoCount =
-                                filteredMap.count {
-                                    !it.value.viewState.videoFormats.isNullOrEmpty()
+                                remember(sortedEntries) {
+                                    sortedEntries.count {
+                                        !it.second.viewState.videoFormats.isNullOrEmpty()
+                                    }
                                 }
                             SubHeader(
                                 modifier = Modifier,
                                 videoCount = videoCount,
-                                audioCount = filteredMap.size - videoCount,
+                                audioCount = sortedEntries.size - videoCount,
                                 isGridView = isGridView,
                                 onToggleView = { isGridView = !isGridView },
-                                onShowMenu = { context.makeToast("Not implemented yet!") },
+                                onShowMenu = { showQueueMenu = true },
+                                menuContent = {
+                                    val hasRestartable =
+                                        taskDownloadStateMap.values.any {
+                                            it.downloadState is Task.DownloadState.Restartable
+                                        }
+                                    val hasCompleted =
+                                        taskDownloadStateMap.values.any {
+                                            it.downloadState is Completed
+                                        }
+                                    val hasActive =
+                                        taskDownloadStateMap.values.any {
+                                            val ds = it.downloadState
+                                            ds is Task.DownloadState.Cancelable ||
+                                                ds == Idle ||
+                                                ds == ReadyWithInfo
+                                        }
+                                    DropdownMenu(
+                                        expanded = showQueueMenu,
+                                        onDismissRequest = { showQueueMenu = false },
+                                        containerColor = palette.surfaceMenu,
+                                        shape = RoundedCornerShape(16.dp),
+                                        border = BorderStroke(1.dp, palette.borderSubtle),
+                                        tonalElevation = 0.dp,
+                                    ) {
+                                        if (hasRestartable) {
+                                            DropdownMenuItem(
+                                                leadingIcon = {
+                                                    Icon(Icons.Outlined.RestartAlt, null)
+                                                },
+                                                text = {
+                                                    Text(stringResource(R.string.queue_retry_all))
+                                                },
+                                                onClick = {
+                                                    showQueueMenu = false
+                                                    onRetryAll()
+                                                },
+                                            )
+                                        }
+                                        if (hasActive) {
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Outlined.Cancel, null) },
+                                                text = {
+                                                    Text(stringResource(R.string.queue_cancel_all))
+                                                },
+                                                onClick = {
+                                                    showQueueMenu = false
+                                                    onCancelAll()
+                                                },
+                                            )
+                                        }
+                                        if (hasCompleted) {
+                                            DropdownMenuItem(
+                                                leadingIcon = {
+                                                    Icon(Icons.Outlined.ClearAll, null)
+                                                },
+                                                text = {
+                                                    Text(
+                                                        stringResource(
+                                                            R.string.queue_clear_completed
+                                                        )
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showQueueMenu = false
+                                                    onClearCompleted()
+                                                },
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            leadingIcon = {
+                                                Icon(Icons.Outlined.DeleteSweep, null)
+                                            },
+                                            text = {
+                                                Text(stringResource(R.string.queue_clear_all))
+                                            },
+                                            onClick = {
+                                                showQueueMenu = false
+                                                showClearAllDialog = true
+                                            },
+                                        )
+                                    }
+                                },
                             )
                         }
                     }
 
                     if (isGridView) {
                         items(
-                            items =
-                                filteredMap.toList().sortedBy { (_, state) -> state.downloadState },
+                            items = sortedEntries,
                             key = { (task, _) -> task.id },
+                            contentType = { "video_card" },
                         ) { (task, state) ->
                             with(state.viewState) {
                                 VideoCardV2(
-                                    modifier = Modifier.padding(bottom = 20.dp).padding(),
+                                    modifier = Modifier.padding(bottom = 14.dp),
                                     viewState = this,
+                                    downloadState = state.downloadState,
                                     actionButton = {
                                         ActionButton(
                                             modifier = Modifier,
@@ -481,9 +714,9 @@ fun DownloadPageImplV2(
                         }
                     } else {
                         items(
-                            items =
-                                filteredMap.toList().sortedBy { (_, state) -> state.downloadState },
+                            items = sortedEntries,
                             key = { (task, _) -> task.id },
+                            contentType = { "video_list_item" },
                             span = { GridItemSpan(maxLineSpan) },
                         ) { (task, state) ->
                             VideoListItem(
@@ -502,7 +735,7 @@ fun DownloadPageImplV2(
                 }
             }
         }
-        if (filteredMap.isEmpty()) {
+        if (sortedEntries.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize()) {
                 DownloadQueuePlaceholder(
                     modifier =
@@ -528,9 +761,30 @@ fun DownloadPageImplV2(
                 onDismissRequest = {
                     scope.launch { sheetState.hide() }.invokeOnCompletion { selectedTask = null }
                 },
+                onDiagnosticAction = onDiagnosticAction,
                 onActionPost = onActionPost,
             )
         }
+    }
+    if (showClearAllDialog) {
+        SealDialog(
+            onDismissRequest = { showClearAllDialog = false },
+            icon = { Icon(Icons.Outlined.DeleteSweep, null) },
+            title = { Text(stringResource(R.string.queue_clear_all)) },
+            text = {
+                Text(
+                    stringResource(R.string.queue_clear_all_confirm),
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+            },
+            dismissButton = { DismissButton { showClearAllDialog = false } },
+            confirmButton = {
+                ConfirmButton {
+                    showClearAllDialog = false
+                    onClearAll()
+                }
+            },
+        )
     }
 }
 
@@ -584,10 +838,15 @@ private fun HeaderExpanded(modifier: Modifier = Modifier) {
 
 @Composable
 fun FABs(modifier: Modifier = Modifier, downloadCallback: () -> Unit = {}) {
+    val palette = LocalDeepSeaPalette.current
     val expanded = LocalWindowWidthState.current != WindowWidthSizeClass.Compact
     Column(modifier = modifier.padding(6.dp), horizontalAlignment = Alignment.End) {
         FloatingActionButton(
             onClick = downloadCallback,
+            shape = RoundedCornerShape(20.dp),
+            containerColor = palette.accentPrimary,
+            contentColor = palette.accentOnPrimary,
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
             content = {
                 if (expanded) {
                     Row(
@@ -669,6 +928,7 @@ fun SubHeader(
     isGridView: Boolean = true,
     onToggleView: () -> Unit,
     onShowMenu: () -> Unit,
+    menuContent: @Composable () -> Unit = {},
 ) {
     val text = buildString {
         if (videoCount > 0) {
@@ -682,45 +942,47 @@ fun SubHeader(
         }
     }
 
+    val palette = LocalDeepSeaPalette.current
     Row(
-        modifier = modifier.padding(top = 12.dp, bottom = 12.dp),
+        modifier = modifier.padding(top = 8.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier = Modifier.padding(start = 8.dp),
+            modifier = Modifier.padding(start = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = text, style = MaterialTheme.typography.labelLarge)
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                color = palette.textSecondary,
+            )
             Spacer(Modifier.width(4.dp))
         }
 
         Spacer(modifier = Modifier.weight(1f))
 
-        FilledIconButton(
+        DeepSeaCircleIconButton(
             onClick = onToggleView,
-            modifier = Modifier.clearAndSetSemantics {}.size(32.dp),
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = containerColor),
-        ) {
-            Icon(
-                imageVector =
-                    if (isGridView) Icons.AutoMirrored.Outlined.List else Icons.Outlined.GridView,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-        }
+            contentDescription = null,
+            size = 32.dp,
+            iconSize = 16.dp,
+            icon = if (isGridView) Icons.AutoMirrored.Outlined.List else Icons.Outlined.GridView,
+            tint = palette.textSecondary,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
 
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(8.dp))
 
-        FilledIconButton(
-            onClick = onShowMenu,
-            modifier = Modifier.clearAndSetSemantics {}.size(32.dp),
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = containerColor),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.MoreVert,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
+        Box {
+            DeepSeaCircleIconButton(
+                onClick = onShowMenu,
+                contentDescription = stringResource(R.string.show_more_actions),
+                size = 32.dp,
+                iconSize = 16.dp,
+                icon = Icons.Outlined.MoreVert,
+                tint = palette.textSecondary,
             )
+            menuContent()
         }
     }
 }
@@ -794,6 +1056,16 @@ internal class DownloadPageV2Test {
             override fun remove(task: Task): Boolean {
                 return true
             }
+
+            override fun retryAllRestartable(): Int = 0
+
+            override fun clearCompleted(): Int = 0
+
+            override fun cancelAllActive(): Int = 0
+
+            override fun clearAll(): Int = 0
+
+            override fun schedulePending() {}
         }
 
     @Composable

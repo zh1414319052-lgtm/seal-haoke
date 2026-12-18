@@ -1,5 +1,10 @@
 package com.junkfood.seal.util
 
+import android.content.Context
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.Build
+import android.os.LocaleList
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
@@ -7,9 +12,9 @@ import androidx.core.os.LocaleListCompat
 import com.junkfood.seal.R
 import java.util.Locale
 
-// Do not modify
-private const val SIMPLIFIED_CHINESE = 1
-private const val ENGLISH = 2
+// Do not modify existing numeric IDs to preserve stored preferences.
+internal const val SIMPLIFIED_CHINESE = 1
+internal const val ENGLISH = 2
 private const val CZECH = 3
 private const val FRENCH = 4
 private const val GERMAN = 5
@@ -56,6 +61,11 @@ private const val KANNADA = 45
 private const val GREEK = 46
 private const val MONGOLIAN = 47
 
+val APP_LOCALE_ZH: Locale = Locale.SIMPLIFIED_CHINESE
+val APP_LOCALE_EN: Locale = Locale.US
+
+val SupportedAppLocales: List<Locale> = listOf(APP_LOCALE_ZH, APP_LOCALE_EN)
+
 val LocaleLanguageCodeMap =
     mapOf(
         Locale("ar") to ARABIC,
@@ -65,12 +75,13 @@ val LocaleLanguageCodeMap =
         Locale("bn") to BENGALI,
         Locale("ca") to CATALAN,
         Locale.forLanguageTag("zh-Hans") to SIMPLIFIED_CHINESE,
+        APP_LOCALE_ZH to SIMPLIFIED_CHINESE,
         Locale.forLanguageTag("zh-Hant") to TRADITIONAL_CHINESE,
         Locale("hr") to CROATIAN,
         Locale("cs") to CZECH,
         Locale("da") to DANISH,
         Locale("nl") to DUTCH,
-        Locale("en", "US") to ENGLISH,
+        APP_LOCALE_EN to ENGLISH,
         Locale("fil") to FILIPINO,
         Locale("fr") to FRENCH,
         Locale("de") to GERMAN,
@@ -107,12 +118,84 @@ val LocaleLanguageCodeMap =
         Locale("vi") to VIETNAMESE,
     )
 
+/**
+ * Resolves the application locale strictly from the first/primary system locale.
+ * - Any `zh` variant (Simplified or Traditional, any region/script) -> Simplified Chinese.
+ * - `en` or any other language (or null) -> English.
+ */
+fun resolvePrimaryAppLocale(primaryLocale: Locale?): Locale {
+    if (primaryLocale == null) return APP_LOCALE_EN
+    val normalizedLanguage =
+        primaryLocale.language.lowercase(Locale.ROOT).substringBefore('-').substringBefore('_')
+    if (normalizedLanguage == "zh") return APP_LOCALE_ZH
+    val normalizedTag = primaryLocale.toLanguageTag().lowercase(Locale.ROOT).replace('_', '-')
+    return if (normalizedTag == "zh" || normalizedTag.startsWith("zh-")) {
+        APP_LOCALE_ZH
+    } else {
+        APP_LOCALE_EN
+    }
+}
+
+fun getSystemPrimaryLocale(): Locale? {
+    val systemConfig = Resources.getSystem().configuration
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        val locales = systemConfig.locales
+        if (locales.isEmpty) null else locales.get(0)
+    } else {
+        @Suppress("DEPRECATION") systemConfig.locale
+    }
+}
+
+fun normalizeSupportedLocale(locale: Locale?): Locale? =
+    locale?.let { resolvePrimaryAppLocale(it) }
+
+fun resolveEffectiveAppLocale(
+    savedLocale: Locale? = PreferenceUtil.getLocaleFromPreference(),
+    systemPrimaryLocale: Locale? = getSystemPrimaryLocale(),
+): Locale = normalizeSupportedLocale(savedLocale) ?: resolvePrimaryAppLocale(systemPrimaryLocale)
+
+fun wrapContextWithAppLocale(base: Context, targetLocale: Locale? = null): Context {
+    val resolved =
+        targetLocale
+            ?: runCatching { resolveEffectiveAppLocale() }
+                .getOrElse { resolvePrimaryAppLocale(getSystemPrimaryLocale()) }
+    // Use a fresh empty Configuration overriding only locales so uiMode/fontScale/density
+    // continue inheriting dynamically from the system and never freeze DayNight switching.
+    val config = Configuration()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        config.setLocales(LocaleList(resolved))
+        config.setLocale(resolved)
+    } else {
+        @Suppress("DEPRECATION") config.setLocale(resolved)
+    }
+    return base.createConfigurationContext(config)
+}
+
 @Composable
 fun Locale?.toDisplayName(): String =
-    this?.getDisplayName(this) ?: stringResource(id = R.string.follow_system)
+    when (normalizeSupportedLocale(this)) {
+        APP_LOCALE_ZH -> "简体中文"
+        APP_LOCALE_EN -> "English"
+        else -> stringResource(id = R.string.follow_system)
+    }
 
 fun setLanguage(locale: Locale?) {
-    val localeList =
-        locale?.let { LocaleListCompat.create(it) } ?: LocaleListCompat.getEmptyLocaleList()
-    AppCompatDelegate.setApplicationLocales(localeList)
+    val effective = resolveEffectiveAppLocale(savedLocale = normalizeSupportedLocale(locale))
+    Locale.setDefault(effective)
+    val desired = LocaleListCompat.create(effective)
+    val current = AppCompatDelegate.getApplicationLocales()
+    if (!current.toLanguageTags().equals(desired.toLanguageTags(), ignoreCase = true)) {
+        AppCompatDelegate.setApplicationLocales(desired)
+    }
+}
+
+fun syncLanguageFromPreference(): Locale {
+    val effective = resolveEffectiveAppLocale()
+    Locale.setDefault(effective)
+    val desired = LocaleListCompat.create(effective)
+    val current = AppCompatDelegate.getApplicationLocales()
+    if (!current.toLanguageTags().equals(desired.toLanguageTags(), ignoreCase = true)) {
+        AppCompatDelegate.setApplicationLocales(desired)
+    }
+    return effective
 }

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.NewLabel
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -38,6 +39,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalView
@@ -62,12 +65,16 @@ import com.junkfood.seal.Downloader
 import com.junkfood.seal.R
 import com.junkfood.seal.database.objects.CommandTemplate
 import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
+import com.junkfood.seal.ui.common.LocalWindowWidthState
 import com.junkfood.seal.ui.common.intState
 import com.junkfood.seal.ui.component.BackButton
 import com.junkfood.seal.ui.component.ClearButton
 import com.junkfood.seal.ui.component.CustomCommandTaskItem
+import com.junkfood.seal.ui.component.DeepSeaCircleIconButton
+import com.junkfood.seal.ui.component.DeepSeaTopBar
 import com.junkfood.seal.ui.component.DismissButton
 import com.junkfood.seal.ui.component.FilledButtonWithIcon
+import com.junkfood.seal.ui.component.FloatingDockClearanceDp
 import com.junkfood.seal.ui.component.OutlinedButtonChip
 import com.junkfood.seal.ui.component.OutlinedButtonWithIcon
 import com.junkfood.seal.ui.component.PasteFromClipBoardButton
@@ -75,6 +82,7 @@ import com.junkfood.seal.ui.component.SealDialog
 import com.junkfood.seal.ui.component.SealModalBottomSheetM2
 import com.junkfood.seal.ui.component.TaskStatus
 import com.junkfood.seal.ui.page.settings.command.CommandTemplateDialog
+import com.junkfood.seal.ui.theme.LocalDeepSeaPalette
 import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.PreferenceUtil.updateInt
 import com.junkfood.seal.util.TEMPLATE_ID
@@ -84,11 +92,16 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun TaskListPage(onNavigateBack: () -> Unit, onNavigateToDetail: (Int) -> Unit) {
+fun TaskListPage(
+    onNavigateBack: () -> Unit,
+    onMenuOpen: (() -> Unit)? = null,
+    onNavigateToDetail: (Int) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val view = LocalView.current
+    val palette = LocalDeepSeaPalette.current
+    val isExpanded = LocalWindowWidthState.current == WindowWidthSizeClass.Expanded
 
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var showBottomSheet by remember { mutableStateOf(false) }
     val sheetState =
         androidx.compose.material.rememberModalBottomSheetState(
@@ -96,40 +109,69 @@ fun TaskListPage(onNavigateBack: () -> Unit, onNavigateToDetail: (Int) -> Unit) 
             initialValue = ModalBottomSheetValue.Hidden,
         )
 
+    val openNewTaskSheet: () -> Unit = {
+        scope.launch {
+            showBottomSheet = true
+            delay(50)
+            sheetState.show()
+        }
+    }
+
     Scaffold(
-        modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = Modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.running_tasks),
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+            DeepSeaTopBar(
+                title = stringResource(R.string.running_tasks),
+                subtitle = stringResource(R.string.app_name),
+                navigationIcon =
+                    if (!isExpanded && onMenuOpen != null) {
+                        {
+                            DeepSeaCircleIconButton(
+                                onClick = onMenuOpen,
+                                contentDescription =
+                                    stringResource(R.string.show_navigation_drawer),
+                                icon = Icons.Outlined.Menu,
+                            )
+                        }
+                    } else if (!isExpanded) {
+                        { BackButton { onNavigateBack() } }
+                    } else null,
+                actions = {
+                    DeepSeaCircleIconButton(
+                        onClick = openNewTaskSheet,
+                        contentDescription = stringResource(id = R.string.new_task),
+                        icon = Icons.Outlined.Add,
+                        tint = palette.accentPrimary,
                     )
                 },
-                navigationIcon = { BackButton { onNavigateBack() } },
-                actions = {},
-                scrollBehavior = scrollBehavior,
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    scope.launch {
-                        showBottomSheet = true
-                        delay(50)
-                        sheetState.show()
-                    }
-                },
-                modifier = Modifier.padding(vertical = 18.dp, horizontal = 6.dp),
-            ) {
-                Icon(Icons.Outlined.Add, stringResource(id = R.string.new_task))
+            if (isExpanded) {
+                FloatingActionButton(
+                    onClick = openNewTaskSheet,
+                    containerColor = palette.accentPrimary,
+                    contentColor = palette.accentOnPrimary,
+                    modifier = Modifier.padding(vertical = 18.dp, horizontal = 6.dp),
+                ) {
+                    Icon(Icons.Outlined.Add, stringResource(id = R.string.new_task))
+                }
             }
         },
     ) { paddings ->
         val clipboardManager = LocalClipboardManager.current
         LazyColumn(
-            modifier = Modifier.padding(paddings),
-            contentPadding = PaddingValues(24.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding =
+                PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = paddings.calculateTopPadding() + 8.dp,
+                    bottom =
+                        paddings.calculateBottomPadding() +
+                            if (isExpanded) 88.dp else FloatingDockClearanceDp,
+                ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(

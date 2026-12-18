@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="paste_and_download"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_paste_download_short"
+        android:shortcutLongLabel="@string/shortcut_paste_download_long">
+        <intent
+            android:action="com.junkfood.seal.action.PASTE_AND_DOWNLOAD"
+            android:targetPackage="com.junkfood.seal.haoke"
+            android:targetClass="com.junkfood.seal.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_history"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_open_history"
+        android:shortcutLongLabel="@string/shortcut_open_history">
+        <intent
+            android:action="com.junkfood.seal.action.OPEN_HISTORY"
+            android:targetPackage="com.junkfood.seal.haoke"
+            android:targetClass="com.junkfood.seal.MainActivity" />
+    </shortcut>
+</shortcuts>

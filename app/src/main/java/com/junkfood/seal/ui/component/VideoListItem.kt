@@ -4,7 +4,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.Checkbox
@@ -39,6 +42,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.AsyncImageImpl
+import com.junkfood.seal.ui.theme.LocalDeepSeaPalette
 import com.junkfood.seal.util.toFileSizeText
 
 private const val AUDIO_REGEX = "\\.(mp3|aac|opus|m4a|flac|wav)"
@@ -80,81 +84,89 @@ fun MediaListItem(
     val isFileAvailable = videoFileSize != 0L
     val fileSizeText = videoFileSize.toFileSizeText()
 
-    Box(
-        modifier =
-            with(modifier) {
-                    if (!isSelectEnabled())
-                        combinedClickable(
-                            enabled = true,
-                            onClick = { onClick() },
-                            onClickLabel = stringResource(R.string.open_file),
-                            onLongClick = {
-                                onLongClick()
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            },
-                            onLongClickLabel = stringResource(R.string.multiselect_mode),
-                        )
-                    else selectable(selected = isSelected(), onClick = onSelect)
-                }
-                .fillMaxWidth()
+    val palette = LocalDeepSeaPalette.current
+    val cardShape = RoundedCornerShape(16.dp)
+    Surface(
+        modifier = modifier.fillMaxWidth().border(1.dp, palette.cardBorderBrush, cardShape),
+        shape = cardShape,
+        color = palette.surfaceCard,
+        tonalElevation = 0.dp,
+        shadowElevation = if (palette.isDark) 0.dp else 1.dp,
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-            AnimatedVisibility(
-                modifier = Modifier.align(Alignment.CenterVertically),
-                visible = isSelectEnabled(),
-            ) {
-                Checkbox(
-                    modifier = Modifier.padding(start = 4.dp, end = 16.dp),
-                    checked = isSelected(),
-                    onCheckedChange = null,
-                )
-            }
-            MediaImage(modifier = Modifier, imageModel = thumbnailUrl, isAudio = isAudio)
-            Column(
-                modifier = Modifier.padding(horizontal = 12.dp).fillMaxWidth(),
-                verticalArrangement = Arrangement.Top,
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (author != "null")
+        Box(
+            modifier =
+                Modifier.let { base ->
+                        if (!isSelectEnabled())
+                            base.combinedClickable(
+                                enabled = true,
+                                onClick = { onClick() },
+                                onClickLabel = stringResource(R.string.open_file),
+                                onLongClick = {
+                                    onLongClick()
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                },
+                                onLongClickLabel = stringResource(R.string.multiselect_mode),
+                            )
+                        else base.selectable(selected = isSelected(), onClick = onSelect)
+                    }
+                    .fillMaxWidth()
+        ) {
+            Row(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                AnimatedVisibility(
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    visible = isSelectEnabled(),
+                ) {
+                    Checkbox(
+                        modifier = Modifier.padding(start = 4.dp, end = 12.dp),
+                        checked = isSelected(),
+                        onCheckedChange = null,
+                    )
+                }
+                MediaImage(modifier = Modifier, imageModel = thumbnailUrl, isAudio = isAudio)
+                Column(
+                    modifier = Modifier.padding(start = 12.dp, end = 28.dp).fillMaxWidth(),
+                    verticalArrangement = Arrangement.Top,
+                ) {
                     Text(
-                        modifier = Modifier.padding(top = 3.dp),
-                        text = author,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = palette.textPrimary,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                Text(
-                    modifier = Modifier.padding(top = 3.dp),
-                    text =
-                        if (isFileAvailable) fileSizeText else stringResource(R.string.unavailable),
-                    style = MaterialTheme.typography.labelSmall,
-                    color =
-                        with(MaterialTheme.colorScheme) {
-                            if (isFileAvailable) onSurfaceVariant else error
-                        },
-                    maxLines = 1,
-                )
+                    if (author != "null")
+                        Text(
+                            modifier = Modifier.padding(top = 3.dp),
+                            text = author,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    Text(
+                        modifier = Modifier.padding(top = 3.dp),
+                        text =
+                            if (isFileAvailable) fileSizeText else stringResource(R.string.unavailable),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isFileAvailable) palette.textTertiary else palette.statusError,
+                        maxLines = 1,
+                    )
+                }
             }
-        }
-        AnimatedVisibility(
-            modifier = Modifier.align(Alignment.BottomEnd),
-            visible = !isSelectEnabled(),
-            enter = fadeIn(tween(100)),
-            exit = fadeOut(tween(100)),
-        ) {
-            IconButton(modifier = Modifier.clearAndSetSemantics {}, onClick = onShowContextMenu) {
-                Icon(
-                    modifier = Modifier.size(18.dp),
-                    imageVector = Icons.Outlined.MoreVert,
-                    contentDescription = stringResource(id = R.string.show_more_actions),
-                )
+            AnimatedVisibility(
+                modifier = Modifier.align(Alignment.BottomEnd),
+                visible = !isSelectEnabled(),
+                enter = fadeIn(tween(100)),
+                exit = fadeOut(tween(100)),
+            ) {
+                IconButton(modifier = Modifier.clearAndSetSemantics {}, onClick = onShowContextMenu) {
+                    Icon(
+                        modifier = Modifier.size(18.dp),
+                        imageVector = Icons.Outlined.MoreVert,
+                        tint = palette.textSecondary,
+                        contentDescription = stringResource(id = R.string.show_more_actions),
+                    )
+                }
             }
         }
     }
@@ -170,9 +182,9 @@ fun MediaImage(
     AsyncImageImpl(
         modifier =
             modifier
-                .height(90.dp)
+                .height(78.dp)
                 .aspectRatio(if (!isAudio) 16f / 9f else 1f, matchHeightConstraintsFirst = true)
-                .clip(MaterialTheme.shapes.extraSmall),
+                .clip(RoundedCornerShape(10.dp)),
         model = imageModel,
         contentDescription = contentDescription,
         contentScale = ContentScale.Crop,

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Seal</string>
+    <string name="shortcut_paste_download_short">Paste &amp; download</string>
+    <string name="shortcut_paste_download_long">Paste link and download</string>
+    <string name="shortcut_open_history">Downloads</string>
+</resources>

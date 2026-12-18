@@ -64,10 +64,13 @@ import com.junkfood.seal.download.Task.DownloadState.Running
 import com.junkfood.seal.ui.common.LocalFixedColorRoles
 import com.junkfood.seal.ui.component.ActionSheetItem
 import com.junkfood.seal.ui.component.ActionSheetPrimaryButton
+import com.junkfood.seal.ui.component.DiagnosticHintCard
 import com.junkfood.seal.ui.component.SealModalBottomSheet
 import com.junkfood.seal.ui.page.downloadv2.configure.PreferencesMock
 import com.junkfood.seal.ui.theme.ErrorTonalPalettes
 import com.junkfood.seal.ui.theme.SealTheme
+import com.junkfood.seal.util.AUDIO_REGEX
+import com.junkfood.seal.util.DiagnosticAction
 import com.junkfood.seal.util.Format
 import com.junkfood.seal.util.toBitrateText
 import com.junkfood.seal.util.toDurationText
@@ -75,6 +78,18 @@ import com.junkfood.seal.util.toFileSizeText
 import com.junkfood.seal.util.toLocalizedString
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+@Composable
+private fun ExtractAudioButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    ActionSheetPrimaryButton(
+        modifier = modifier,
+        containerColor = LocalFixedColorRoles.current.tertiaryFixed,
+        contentColor = LocalFixedColorRoles.current.onTertiaryFixedVariant,
+        imageVector = Icons.Outlined.AudioFile,
+        text = stringResource(R.string.extract_audio_local),
+        onClick = onClick,
+    )
+}
 
 @Composable
 private fun ShareButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -240,6 +255,7 @@ fun SheetContent(
     viewState: ViewState,
     downloadState: DownloadState,
     onDismissRequest: () -> Unit,
+    onDiagnosticAction: ((DiagnosticAction) -> Unit)? = null,
     onActionPost: (Task, UiAction) -> Unit,
 ) {
 
@@ -251,6 +267,22 @@ fun SheetContent(
                 author = viewState.uploader,
                 downloadState = downloadState,
             )
+        }
+
+        if (downloadState is Error) {
+            item(key = "diagnostic_hint") {
+                DiagnosticHintCard(
+                    throwable = downloadState.throwable,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    onActionClick =
+                        onDiagnosticAction?.let { handler ->
+                            { action ->
+                                onDismissRequest()
+                                handler(action)
+                            }
+                        },
+                )
+            }
         }
 
         item {
@@ -298,6 +330,18 @@ fun LazyListScope.ActionButtons(
             item(key = "ShareButton") {
                 ShareButton(modifier = Modifier.animateItem()) {
                     onActionPost(task, UiAction.ShareFile(downloadState.filePath))
+                }
+            }
+            val completedPath = downloadState.filePath
+            if (
+                !completedPath.isNullOrBlank() &&
+                    !Regex(AUDIO_REGEX).containsMatchIn(completedPath)
+            ) {
+                item(key = "ExtractAudioButton") {
+                    ExtractAudioButton(modifier = Modifier.animateItem()) {
+                        onActionPost(task, UiAction.ExtractAudio(completedPath, viewState.title))
+                        onDismissRequest()
+                    }
                 }
             }
         }

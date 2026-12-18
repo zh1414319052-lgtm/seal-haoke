@@ -1,5 +1,7 @@
 package com.junkfood.seal.ui.component
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -53,16 +55,16 @@ fun ClearButton(onClick: () -> Unit) {
 @Composable
 fun BackButton(onClick: () -> Unit) {
     val view = LocalView.current
-    IconButton(
-        modifier = Modifier,
-        onClick = {
-            onClick()
-            view.slightHapticFeedback()
-        },
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+    Box(modifier = Modifier.padding(start = 8.dp, end = 4.dp)) {
+        DeepSeaCircleIconButton(
+            onClick = {
+                onClick()
+                view.slightHapticFeedback()
+            },
             contentDescription = stringResource(R.string.back),
+            size = 38.dp,
+            iconSize = 20.dp,
+            icon = Icons.AutoMirrored.Outlined.ArrowBack,
         )
     }
 }

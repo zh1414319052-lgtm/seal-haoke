@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AssignmentReturn
@@ -162,9 +164,14 @@ fun TemplateListPage(onNavigateBack: () -> Unit, onNavigateToEditPage: (Int) -> 
                                     contentDescription = stringResource(R.string.show_more_actions),
                                 )
                             }
+                            val menuPalette = com.junkfood.seal.ui.theme.LocalDeepSeaPalette.current
                             DropdownMenu(
                                 expanded = expanded,
                                 onDismissRequest = { expanded = false },
+                                containerColor = menuPalette.surfaceMenu,
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, menuPalette.borderSubtle),
+                                tonalElevation = 0.dp,
                             ) {
                                 DropdownMenuItem(
                                     leadingIcon = { Icon(Icons.Outlined.ContentPasteGo, null) },

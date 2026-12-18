@@ -78,14 +78,15 @@ fun SealDialog(
     icon: @Composable (() -> Unit)? = null,
     title: @Composable (() -> Unit)? = null,
     text: @Composable (() -> Unit)? = null,
-    shape: Shape = AlertDialogDefaults.shape,
-    containerColor: Color = AlertDialogDefaults.containerColor,
-    iconContentColor: Color = AlertDialogDefaults.iconContentColor,
-    titleContentColor: Color = AlertDialogDefaults.titleContentColor,
-    textContentColor: Color = AlertDialogDefaults.textContentColor,
-    tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
+    shape: Shape = RoundedCornerShape(24.dp),
+    containerColor: Color = com.junkfood.seal.ui.theme.LocalDeepSeaPalette.current.surfaceDialog,
+    iconContentColor: Color = MaterialTheme.colorScheme.primary,
+    titleContentColor: Color = MaterialTheme.colorScheme.onSurface,
+    textContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    tonalElevation: Dp = 0.dp,
     properties: DialogProperties = DialogProperties(),
 ) {
+    val palette = com.junkfood.seal.ui.theme.LocalDeepSeaPalette.current
     BasicAlertDialog(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
@@ -96,6 +97,7 @@ fun SealDialog(
             shape = shape,
             color = containerColor,
             tonalElevation = tonalElevation,
+            border = androidx.compose.foundation.BorderStroke(1.dp, palette.dockBorderBrush),
         ) {
             Column(modifier = Modifier.padding(DialogVerticalPadding)) {
                 icon?.let {
@@ -242,20 +244,22 @@ fun SealDialogVariant(
     icon: @Composable (() -> Unit)? = null,
     title: @Composable (() -> Unit)? = null,
     text: @Composable (() -> Unit)? = null,
-    shape: Shape = AlertDialogDefaults.shape,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
-    iconContentColor: Color = AlertDialogDefaults.iconContentColor,
-    titleContentColor: Color = AlertDialogDefaults.titleContentColor,
-    textContentColor: Color = AlertDialogDefaults.textContentColor,
-    tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
+    shape: Shape = RoundedCornerShape(24.dp),
+    containerColor: Color = com.junkfood.seal.ui.theme.LocalDeepSeaPalette.current.surfaceDialog,
+    iconContentColor: Color = MaterialTheme.colorScheme.primary,
+    titleContentColor: Color = MaterialTheme.colorScheme.onSurface,
+    textContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    tonalElevation: Dp = 0.dp,
     properties: DialogProperties = DialogProperties(),
 ) {
+    val palette = com.junkfood.seal.ui.theme.LocalDeepSeaPalette.current
     AlertDialog(onDismissRequest = onDismissRequest, modifier = modifier, properties = properties) {
         Surface(
             modifier = modifier,
             shape = shape,
             color = containerColor,
             tonalElevation = tonalElevation,
+            border = androidx.compose.foundation.BorderStroke(1.dp, palette.dockBorderBrush),
         ) {
             Column(modifier = Modifier.padding(DialogVerticalPadding)) {
                 icon?.let {

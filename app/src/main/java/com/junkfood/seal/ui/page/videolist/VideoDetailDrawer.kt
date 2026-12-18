@@ -2,6 +2,7 @@
 
 package com.junkfood.seal.ui.page.videolist
 
+import android.content.ComponentName
 import android.content.Intent
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
@@ -18,6 +19,7 @@ import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.ModalBottomSheetState
 import androidx.compose.material.ModalBottomSheetValue
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Link
@@ -28,7 +30,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -42,16 +48,26 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.junkfood.seal.MainActivity
 import com.junkfood.seal.R
 import com.junkfood.seal.database.objects.DownloadedVideoInfo
 import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
+import com.junkfood.seal.ui.component.ExtractAudioDialog
 import com.junkfood.seal.ui.component.FilledTonalButtonWithIcon
 import com.junkfood.seal.ui.component.LongTapTextButton
 import com.junkfood.seal.ui.component.OutlinedButtonWithIcon
 import com.junkfood.seal.ui.component.SealModalBottomSheetM2
 import com.junkfood.seal.ui.theme.SealTheme
+import com.junkfood.seal.util.AUDIO_REGEX
+import com.junkfood.seal.util.DOWNLOAD_ARCHIVE
+import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.FileUtil
+import com.junkfood.seal.util.LocalAudioExtractor
+import com.junkfood.seal.util.PreferenceUtil.getBoolean
 import com.junkfood.seal.util.ToastUtil
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun VideoDetailDrawer(
@@ -65,19 +81,40 @@ fun VideoDetailDrawer(
     val view = LocalView.current
     val context = LocalContext.current
     val hapticFeedback = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var showExtractDialog by remember { mutableStateOf(false) }
+    val canExtractAudio =
+        remember(info.videoPath, isFileAvailable) {
+            isFileAvailable &&
+                info.videoPath.isNotBlank() &&
+                !Regex(AUDIO_REGEX).containsMatchIn(info.videoPath)
+        }
     BackHandler(sheetState.targetValue == ModalBottomSheetValue.Expanded) { onDismissRequest() }
 
-    val onReDownload =
+    val onReDownload: () -> Unit =
         remember(info) {
             {
-                context.startActivity(
-                    Intent().apply {
-                        action = Intent.ACTION_SEND
-                        setPackage(context.packageName)
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, info.videoUrl)
+                if (info.videoUrl.isBlank()) {
+                    ToastUtil.makeToast(R.string.url_empty)
+                } else {
+                    scope.launch(Dispatchers.IO) {
+                        if (DOWNLOAD_ARCHIVE.getBoolean()) {
+                            DownloadUtil.removeFromDownloadArchive(info.videoUrl, info.videoPath)
+                        }
+                        withContext(Dispatchers.Main) {
+                            onDismissRequest()
+                            context.startActivity(
+                                Intent().apply {
+                                    action = Intent.ACTION_SEND
+                                    component = ComponentName(context, MainActivity::class.java)
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, info.videoUrl)
+                                }
+                            )
+                        }
                     }
-                )
+                }
+                Unit
             }
         }
 
@@ -89,6 +126,8 @@ fun VideoDetailDrawer(
             author = videoAuthor,
             url = videoUrl,
             isFileAvailable = isFileAvailable,
+            canExtractAudio = canExtractAudio,
+            onExtractAudio = { showExtractDialog = true },
             onReDownload = onReDownload,
             onDismissRequest = onDismissRequest,
             onDelete = {
@@ -105,6 +144,34 @@ fun VideoDetailDrawer(
                 view.slightHapticFeedback()
                 FileUtil.createIntentForSharingFile(videoPath)?.runCatching {
                     context.startActivity(Intent.createChooser(this, shareTitle))
+                }
+            },
+        )
+    }
+    if (showExtractDialog) {
+        ExtractAudioDialog(
+            onDismissRequest = { showExtractDialog = false },
+            onConfirm = { format ->
+                ToastUtil.makeToast(R.string.extract_audio_started)
+                onDismissRequest()
+                scope.launch {
+                    val result =
+                        LocalAudioExtractor.extractAudio(
+                            appContext = context.applicationContext,
+                            sourcePath = info.videoPath,
+                            title = info.videoTitle,
+                            format = format,
+                            sourceInfo = info,
+                        )
+                    withContext(Dispatchers.Main) {
+                        result
+                            .onSuccess { out ->
+                                ToastUtil.makeToast(
+                                    context.getString(R.string.extract_audio_success, out.name)
+                                )
+                            }
+                            .onFailure { ToastUtil.makeToast(R.string.extract_audio_failed) }
+                    }
                 }
             },
         )
@@ -136,6 +203,8 @@ fun VideoDetailDrawerImpl(
     url: String = "https://www.example.com",
     onDismissRequest: () -> Unit = {},
     isFileAvailable: Boolean = true,
+    canExtractAudio: Boolean = false,
+    onExtractAudio: () -> Unit = {},
     onReDownload: (() -> Unit) = {},
     onDelete: () -> Unit = {},
     onOpenLink: () -> Unit = {},
@@ -200,6 +269,22 @@ fun VideoDetailDrawerImpl(
                     text = stringResource(R.string.remove),
                 )
                 if (isFileAvailable) {
+                    if (canExtractAudio) {
+                        OutlinedButtonWithIcon(
+                            modifier = Modifier.padding(end = 12.dp),
+                            onClick = onExtractAudio,
+                            icon = Icons.Outlined.AudioFile,
+                            text = stringResource(R.string.extract_audio_local),
+                        )
+                    }
+                    if (url.isNotBlank()) {
+                        OutlinedButtonWithIcon(
+                            modifier = Modifier.padding(end = 12.dp),
+                            onClick = onReDownload,
+                            icon = Icons.Outlined.FileDownload,
+                            text = stringResource(R.string.redownload),
+                        )
+                    }
                     FilledTonalButtonWithIcon(
                         onClick = onShareFile,
                         icon = Icons.Outlined.Share,

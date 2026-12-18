@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.webkit.CookieManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -21,14 +22,17 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Cookie
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.FileCopy
+import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.GeneratingTokens
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.MoreVert
@@ -95,6 +99,7 @@ import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.FileUtil.getCookiesFile
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
 import com.junkfood.seal.util.PreferenceUtil.updateBoolean
+import com.junkfood.seal.util.ToastUtil
 import com.junkfood.seal.util.USER_AGENT
 import com.junkfood.seal.util.matchUrlFromClipboard
 import kotlinx.coroutines.Dispatchers
@@ -133,14 +138,52 @@ fun CookieProfilePage(
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     DisposableEffect(shouldUpdateCookies) {
-        scope.launch(Dispatchers.IO) {
-            DownloadUtil.getCookieListFromDatabase().getOrNull()?.let {
-                cookieList = it
-                FileUtil.writeContentToFile(it.toCookiesFileContent(), context.getCookiesFile())
-            }
-        }
+        scope.launch(Dispatchers.IO) { cookieList = DownloadUtil.syncMergedCookiesFile() }
         onDispose { shouldUpdateCookies = false }
     }
+
+    fun importCookiesRaw(raw: String) {
+        scope.launch(Dispatchers.IO) {
+            val count = runCatching { DownloadUtil.saveImportedCookies(raw) }.getOrDefault(0)
+            val updated = DownloadUtil.getAllCookies()
+            withContext(Dispatchers.Main) {
+                cookieList = updated
+                if (count > 0) {
+                    if (!isCookieEnabled) {
+                        isCookieEnabled = true
+                        COOKIES.updateBoolean(true)
+                    }
+                    ToastUtil.makeToast(context.getString(R.string.cookies_imported_count, count))
+                } else {
+                    ToastUtil.makeToast(R.string.cookies_import_invalid)
+                }
+            }
+        }
+    }
+
+    val importLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            uri?.let {
+                scope.launch(Dispatchers.IO) {
+                    val content =
+                        runCatching {
+                                context.contentResolver.openInputStream(it)?.use { input ->
+                                    input.bufferedReader(Charsets.UTF_8).readText()
+                                }
+                            }
+                            .getOrNull()
+                    if (content != null) {
+                        importCookiesRaw(content)
+                    } else {
+                        withContext(Dispatchers.Main) {
+                            ToastUtil.makeToast(R.string.cookies_import_invalid)
+                        }
+                    }
+                }
+            }
+        }
 
     val exportLauncher =
         rememberLauncherForActivityResult(
@@ -148,8 +191,9 @@ fun CookieProfilePage(
         ) { uri ->
             uri?.let {
                 scope.launch(Dispatchers.IO) {
+                    val exported = DownloadUtil.getMergedCookiesFileContent()
                     context.contentResolver.openOutputStream(uri)?.use {
-                        it.write(cookieList.toCookiesFileContent().toByteArray())
+                        it.write(exported.toByteArray())
                     }
                 }
             }
@@ -175,7 +219,15 @@ fun CookieProfilePage(
                             contentDescription = stringResource(R.string.show_more_actions),
                         )
                     }
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    val menuPalette = com.junkfood.seal.ui.theme.LocalDeepSeaPalette.current
+                    DropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false },
+                        containerColor = menuPalette.surfaceMenu,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, menuPalette.borderSubtle),
+                        tonalElevation = 0.dp,
+                    ) {
                         var userAgent by USER_AGENT.booleanState
                         fun toggleUserAgent(boolean: Boolean = !userAgent) {
                             expanded = false
@@ -197,6 +249,27 @@ fun CookieProfilePage(
                             },
                             text = { Text(stringResource(id = R.string.ua_header)) },
                             onClick = ::toggleUserAgent,
+                        )
+                        DropdownMenuItem(
+                            leadingIcon = { Icon(Icons.Outlined.FileOpen, null) },
+                            text = { Text(stringResource(id = R.string.import_cookies_file)) },
+                            onClick = {
+                                expanded = false
+                                importLauncher.launch(arrayOf("text/plain", "*/*"))
+                            },
+                        )
+                        DropdownMenuItem(
+                            leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) },
+                            text = { Text(stringResource(id = R.string.import_cookies_clipboard)) },
+                            onClick = {
+                                expanded = false
+                                val clip = clipboardManager.getText()?.text.orEmpty()
+                                if (clip.isBlank()) {
+                                    ToastUtil.makeToast(R.string.cookies_import_invalid)
+                                } else {
+                                    importCookiesRaw(clip)
+                                }
+                            },
                         )
                         DropdownMenuItem(
                             leadingIcon = { Icon(Icons.Outlined.FileCopy, null) },
@@ -235,7 +308,10 @@ fun CookieProfilePage(
                             isCookieEnabled = false
                             COOKIES.updateBoolean(false)
                         } else if (
-                            (cookies.isEmpty() || !cookieManager.hasCookies()) && !isCookieEnabled
+                            cookieList.isEmpty() &&
+                                (cookies.isEmpty() || !cookieManager.hasCookies()) &&
+                                !DownloadUtil.hasImportedCookies() &&
+                                !isCookieEnabled
                         ) {
                             showHelpDialog = true
                         } else {
@@ -312,7 +388,10 @@ fun CookieProfilePage(
         ClearCookiesDialog(onDismissRequest = { showClearCookieDialog = false }) {
             view.slightHapticFeedback()
             scope
-                .launch(Dispatchers.IO) { CookieManager.getInstance().removeAllCookies(null) }
+                .launch(Dispatchers.IO) {
+                    CookieManager.getInstance().removeAllCookies(null)
+                    DownloadUtil.clearImportedCookies()
+                }
                 .invokeOnCompletion { shouldUpdateCookies = true }
         }
     }
@@ -339,7 +418,7 @@ fun CookieGeneratorDialog(
                 OutlinedTextField(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     value = url,
-                    label = { Text("URL") },
+                    label = { Text(stringResource(R.string.url_label)) },
                     onValueChange = { cookiesViewModel.updateUrl(it) },
                     trailingIcon = {
                         PasteFromClipBoardButton {

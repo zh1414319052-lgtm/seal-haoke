@@ -108,6 +108,19 @@ const val MERGE_OUTPUT_MKV = "merge_to_mkv"
 const val USE_CUSTOM_AUDIO_PRESET = "custom_audio_preset"
 
 const val MERGE_MULTI_AUDIO_STREAM = "multi_audio_stream"
+const val PREFER_ORIGINAL_AUDIO = "prefer_original_audio"
+const val MAX_CONCURRENT_DOWNLOADS = "max_concurrent_downloads"
+const val AUTO_READ_CLIPBOARD = "auto_read_clipboard"
+const val SANITIZE_FILENAMES = "sanitize_filenames"
+const val JS_RUNTIME_MODE = "js_runtime_mode"
+const val EJS_REMOTE_COMPONENTS = "ejs_remote_components"
+const val PRESERVE_UPLOAD_TIME = "preserve_upload_time"
+
+const val JS_RUNTIME_ALWAYS = 0
+const val JS_RUNTIME_YOUTUBE_ONLY = 1
+const val JS_RUNTIME_DISABLED = 2
+
+val ConcurrentDownloadOptions = listOf(1, 2, 3, 5)
 
 const val DOWNLOAD_TYPE_INITIALIZATION = "download_type_init"
 private const val DOWNLOAD_TYPE = "download_type"
@@ -218,6 +231,11 @@ private val BooleanPreferenceDefaults =
         NOTIFICATION to true,
         EMBED_METADATA to true,
         USE_CUSTOM_AUDIO_PRESET to false,
+        PREFER_ORIGINAL_AUDIO to false,
+        AUTO_READ_CLIPBOARD to false,
+        SANITIZE_FILENAMES to true,
+        EJS_REMOTE_COMPONENTS to false,
+        PRESERVE_UPLOAD_TIME to false,
     )
 
 private val IntPreferenceDefaults =
@@ -226,7 +244,7 @@ private val IntPreferenceDefaults =
         CONCURRENT to 8,
         LANGUAGE to SYSTEM_DEFAULT,
         PALETTE_STYLE to 0,
-        DARK_THEME_VALUE to DarkThemePreference.FOLLOW_SYSTEM,
+        DARK_THEME_VALUE to DarkThemePreference.ON,
         WELCOME_DIALOG to 1,
         AUDIO_CONVERSION_FORMAT to NOT_SPECIFIED,
         VIDEO_QUALITY to NOT_SPECIFIED,
@@ -237,6 +255,8 @@ private val IntPreferenceDefaults =
         DOWNLOAD_TYPE_INITIALIZATION to USE_PREVIOUS_SELECTION,
         YT_DLP_UPDATE_CHANNEL to YT_DLP_NIGHTLY,
         DOWNLOAD_TYPE to DownloadType.Video.ordinal,
+        MAX_CONCURRENT_DOWNLOADS to 3,
+        JS_RUNTIME_MODE to JS_RUNTIME_ALWAYS,
     )
 
 private val LongPreferenceDefaults = mapOf(YT_DLP_UPDATE_INTERVAL to DEFAULT_INTERVAL)
@@ -314,18 +334,22 @@ object PreferenceUtil {
         }
     }
 
-    @DeprecatedSinceApi(api = 33)
     fun getLocaleFromPreference(): Locale? {
-        val languageCode = LANGUAGE.getInt()
-        return LocaleLanguageCodeMap.entries.find { it.value == languageCode }?.key
+        return when (LANGUAGE.getInt()) {
+            SIMPLIFIED_CHINESE -> APP_LOCALE_ZH
+            ENGLISH -> APP_LOCALE_EN
+            else -> null
+        }
     }
 
     fun saveLocalePreference(locale: Locale?) {
-        if (Build.VERSION.SDK_INT >= 33) {
-            // No op
-        } else {
-            LANGUAGE.updateInt(LocaleLanguageCodeMap[locale] ?: SYSTEM_DEFAULT)
-        }
+        val code =
+            when (normalizeSupportedLocale(locale)) {
+                APP_LOCALE_ZH -> SIMPLIFIED_CHINESE
+                APP_LOCALE_EN -> ENGLISH
+                else -> SYSTEM_DEFAULT
+            }
+        LANGUAGE.updateInt(code)
     }
 
     fun getConcurrentFragments(level: Int = CONCURRENT.getInt()): Float {
@@ -383,16 +407,17 @@ object PreferenceUtil {
 
     fun getMaxDownloadRate(): String = MAX_RATE.getString()
 
+    fun getMaxConcurrentDownloads(): Int = MAX_CONCURRENT_DOWNLOADS.getInt(3).coerceIn(1, 5)
+
     private val mutableAppSettingsStateFlow =
         MutableStateFlow(
             AppSettings(
                 DarkThemePreference(
                     darkThemeValue =
-                        kv.decodeInt(DARK_THEME_VALUE, DarkThemePreference.FOLLOW_SYSTEM),
+                        kv.decodeInt(DARK_THEME_VALUE, DarkThemePreference.ON),
                     isHighContrastModeEnabled = kv.decodeBool(HIGH_CONTRAST, false),
                 ),
-                isDynamicColorEnabled =
-                    kv.decodeBool(DYNAMIC_COLOR, DynamicColors.isDynamicColorAvailable()),
+                isDynamicColorEnabled = kv.decodeBool(DYNAMIC_COLOR, false),
                 seedColor = kv.decodeInt(THEME_COLOR, DEFAULT_SEED_COLOR),
                 paletteStyleIndex = kv.decodeInt(PALETTE_STYLE, 0),
             )
@@ -458,7 +483,7 @@ object PreferenceUtil {
 }
 
 data class DarkThemePreference(
-    val darkThemeValue: Int = FOLLOW_SYSTEM,
+    val darkThemeValue: Int = ON,
     val isHighContrastModeEnabled: Boolean = false,
 ) {
     companion object {

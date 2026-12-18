@@ -3,6 +3,7 @@ package com.junkfood.seal.util
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabase.OPEN_READONLY
 import android.media.MediaCodecList
+import android.net.Uri
 import android.os.Build
 import android.util.Log
 import android.webkit.CookieManager
@@ -27,7 +28,9 @@ import com.junkfood.seal.util.FileUtil.getConfigFile
 import com.junkfood.seal.util.FileUtil.getCookiesFile
 import com.junkfood.seal.util.FileUtil.getExternalTempDir
 import com.junkfood.seal.util.FileUtil.getFileName
+import com.junkfood.seal.util.FileUtil.getImportedCookiesFile
 import com.junkfood.seal.util.FileUtil.getSdcardTempDir
+import com.junkfood.seal.util.FileUtil.getYtdlpCacheDir
 import com.junkfood.seal.util.FileUtil.moveFilesToSdcard
 import com.junkfood.seal.util.PreferenceUtil.COOKIE_HEADER
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
@@ -42,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.IOException
 import java.util.Locale
 
 object DownloadUtil {
@@ -59,11 +63,16 @@ object DownloadUtil {
 
     private const val TAG = "DownloadUtil"
 
+    private const val MIN_FREE_SPACE_BYTES = 100L * 1024L * 1024L
+    private const val LOW_STORAGE_MARKER = "LOW_STORAGE"
+
     const val BASENAME = "%(title).200B"
 
     const val EXTENSION = ".%(ext)s"
 
-    private const val ID = "[%(id)s]"
+    // Bounded like the title above so generic extractors deriving id from long URLs
+    // stay within the 255-byte ext4/F2FS filename component limit (upstream #1886 / PR #2634).
+    private const val ID = "[%(id).32B]"
 
     private const val CLIP_TIMESTAMP = "%(section_start)d-%(section_end)d"
 
@@ -87,6 +96,7 @@ object DownloadUtil {
     fun getPlaylistOrVideoInfo(
         playlistURL: String,
         downloadPreferences: DownloadPreferences = DownloadPreferences.createFromPreferences(),
+        taskKey: String? = null,
     ): Result<YoutubeDLInfo> =
         YoutubeDL.runCatching {
             ToastUtil.makeToastSuspend(context.getString(R.string.fetching_playlist_info))
@@ -115,9 +125,10 @@ object DownloadUtil {
                     if (restrictFilenames) {
                         addOption("--restrict-filenames")
                     }
+                    applyJsRuntimePolicy(playlistURL, this)
                 }
             }
-            execute(request, playlistURL).out.run {
+            execute(request, taskKey ?: playlistURL).out.run {
                 val playlistInfo = jsonFormat.decodeFromString<PlaylistResult>(this)
                 if (playlistInfo.type != "playlist") {
                     jsonFormat.decodeFromString<VideoInfo>(this)
@@ -163,6 +174,7 @@ object DownloadUtil {
                     if (forceIpv4) {
                         addOption("-4")
                     }
+                    applyJsRuntimePolicy(url, this@with)
                     /*            if (debug) {
                         addOption("-v")
                     }*/
@@ -239,6 +251,11 @@ object DownloadUtil {
         val forceIpv4: Boolean,
         val mergeAudioStream: Boolean,
         val mergeToMkv: Boolean,
+        val preferOriginalAudio: Boolean = false,
+        val sanitizeFilenames: Boolean = true,
+        val preserveUploadTime: Boolean = false,
+        val jsRuntimeMode: Int = JS_RUNTIME_ALWAYS,
+        val ejsRemoteComponents: Boolean = false,
     ) {
         companion object {
             val EMPTY =
@@ -294,6 +311,11 @@ object DownloadUtil {
                     mergeAudioStream = false,
                     mergeToMkv = false,
                     useCustomAudioPreset = false,
+                    preferOriginalAudio = false,
+                    sanitizeFilenames = true,
+                    preserveUploadTime = false,
+                    jsRuntimeMode = JS_RUNTIME_ALWAYS,
+                    ejsRemoteComponents = false,
                 )
 
             fun createFromPreferences(): DownloadPreferences {
@@ -353,17 +375,91 @@ object DownloadUtil {
                     mergeAudioStream = false,
                     mergeToMkv =
                         (downloadSubtitle && embedSubtitle) || MERGE_OUTPUT_MKV.getBoolean(),
+                    preferOriginalAudio = PREFER_ORIGINAL_AUDIO.getBoolean(),
+                    sanitizeFilenames = SANITIZE_FILENAMES.getBoolean(),
+                    preserveUploadTime = PRESERVE_UPLOAD_TIME.getBoolean(),
+                    jsRuntimeMode = JS_RUNTIME_MODE.getInt(JS_RUNTIME_ALWAYS),
+                    ejsRemoteComponents = EJS_REMOTE_COMPONENTS.getBoolean(),
                 )
             }
         }
     }
 
-    private fun YoutubeDLRequest.enableCookies(userAgentString: String): YoutubeDLRequest =
-        this.addOption("--cookies", context.getCookiesFile().absolutePath).apply {
+    private fun YoutubeDLRequest.enableCookies(userAgentString: String): YoutubeDLRequest {
+        val cookiesFile = context.getCookiesFile()
+        if (!cookiesFile.exists() || cookiesFile.length() == 0L) {
+            getCookiesContentFromDatabase().getOrNull()?.let {
+                FileUtil.writeContentToFile(it, cookiesFile)
+            }
+        }
+        return this.addOption("--cookies", cookiesFile.absolutePath).apply {
             if (userAgentString.isNotEmpty()) {
                 addOption("--add-header", "User-Agent:$userAgentString")
             }
         }
+    }
+
+    fun isYouTubeUrl(url: String): Boolean {
+        val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull()
+        if (host.isNullOrBlank()) return false
+        return host == "youtu.be" ||
+            host == "youtube.com" ||
+            host.endsWith(".youtube.com") ||
+            host == "youtube-nocookie.com" ||
+            host.endsWith(".youtube-nocookie.com")
+    }
+
+    private fun YoutubeDLRequest.applyJsRuntimePolicy(
+        url: String,
+        preferences: DownloadPreferences,
+    ): YoutubeDLRequest = apply {
+        val disableJs =
+            preferences.jsRuntimeMode == JS_RUNTIME_DISABLED ||
+                (preferences.jsRuntimeMode == JS_RUNTIME_YOUTUBE_ONLY && !isYouTubeUrl(url))
+        if (disableJs) {
+            // Added via addCommands so it is placed AFTER youtubedl-android's injected
+            // `--js-runtimes quickjs:...` option in YoutubeDLRequest.buildCommand().
+            addCommands(listOf("--no-js-runtimes"))
+        } else if (preferences.ejsRemoteComponents) {
+            val cacheDir = context.getYtdlpCacheDir().apply { mkdirs() }
+            addOption("--cache-dir", cacheDir.absolutePath)
+            addOption("--remote-components", "ejs:github")
+        }
+    }
+
+    private val ARCHIVE_BRACKET_ID = Regex("""\[([^\]/\s]{4,64})\]""")
+    private val ARCHIVE_BVID = Regex("""\b(BV[0-9A-Za-z]{10})\b""")
+    private val ARCHIVE_YT_V = Regex("""[?&]v=([0-9A-Za-z_-]{11})""")
+    private val ARCHIVE_YT_SHORT = Regex("""(?:youtu\.be/|shorts/)([0-9A-Za-z_-]{11})""")
+
+    fun removeFromDownloadArchive(videoUrl: String, videoPath: String): Int {
+        val archiveFile = context.getArchiveFile()
+        if (!archiveFile.exists()) return 0
+        val candidates = buildSet {
+            ARCHIVE_BRACKET_ID.find(videoPath)?.groupValues?.getOrNull(1)?.let { add(it) }
+            ARCHIVE_BVID.find(videoUrl)?.groupValues?.getOrNull(1)?.let { add(it) }
+            ARCHIVE_YT_V.find(videoUrl)?.groupValues?.getOrNull(1)?.let { add(it) }
+            ARCHIVE_YT_SHORT.find(videoUrl)?.groupValues?.getOrNull(1)?.let { add(it) }
+        }
+        if (candidates.isEmpty()) return 0
+        return runCatching {
+                val lines = archiveFile.readLines()
+                val kept =
+                    lines.filterNot { line ->
+                        val parts = line.trim().split(Regex("\\s+"), limit = 2)
+                        val idPart = parts.getOrNull(1)
+                        idPart != null && idPart in candidates
+                    }
+                val removed = lines.size - kept.size
+                if (removed > 0) {
+                    archiveFile.writeText(
+                        if (kept.isEmpty()) "" else kept.joinToString("\n") + "\n"
+                    )
+                }
+                removed
+            }
+            .getOrDefault(0)
+    }
 
     private fun YoutubeDLRequest.enableProxy(proxyUrl: String): YoutubeDLRequest =
         this.addOption("--proxy", proxyUrl)
@@ -421,14 +517,147 @@ object DownloadUtil {
             }
     }
 
+    private const val HTTP_ONLY_PREFIX = "#HttpOnly_"
+
+    fun parseNetscapeCookies(raw: String): List<Cookie> {
+        val cleaned = raw.removePrefix("\uFEFF")
+        val result = mutableListOf<Cookie>()
+        for (rawLine in cleaned.lineSequence()) {
+            val trimmed = rawLine.trimEnd('\r', '\n')
+            if (trimmed.isBlank()) continue
+            val isHttpOnly = trimmed.startsWith(HTTP_ONLY_PREFIX)
+            if (trimmed.startsWith("#") && !isHttpOnly) continue
+            val payload = if (isHttpOnly) trimmed.removePrefix(HTTP_ONLY_PREFIX) else trimmed
+            val parts = payload.split('\t')
+            if (parts.size < 7) continue
+            val domain = parts[0].trim()
+            val name = parts[5]
+            if (domain.isEmpty() || name.isEmpty()) continue
+            val includeSub = parts[1].equals("TRUE", ignoreCase = true)
+            val path = parts[2].ifEmpty { "/" }
+            val secure = parts[3].equals("TRUE", ignoreCase = true)
+            val expiry = parts[4].trim().toLongOrNull() ?: 0L
+            val value = parts.subList(6, parts.size).joinToString("\t")
+            result.add(
+                Cookie(
+                    domain = domain,
+                    includeSubdomains = includeSub,
+                    path = path,
+                    secure = secure,
+                    expiry = expiry,
+                    name = name,
+                    value = value,
+                )
+            )
+        }
+        return result
+    }
+
+    private fun extractValidNetscapeLines(raw: String): List<String> {
+        val cleaned = raw.removePrefix("\uFEFF")
+        val lines = mutableListOf<String>()
+        for (rawLine in cleaned.lineSequence()) {
+            val line = rawLine.trimEnd('\r', '\n')
+            if (line.isBlank()) continue
+            val isHttpOnly = line.startsWith(HTTP_ONLY_PREFIX)
+            if (line.startsWith("#") && !isHttpOnly) continue
+            val payload = if (isHttpOnly) line.removePrefix(HTTP_ONLY_PREFIX) else line
+            val parts = payload.split('\t')
+            if (parts.size >= 7 && parts[0].isNotBlank() && parts[5].isNotEmpty()) {
+                lines.add(line)
+            }
+        }
+        return lines
+    }
+
+    fun saveImportedCookies(raw: String): Int {
+        val validLines = extractValidNetscapeLines(raw)
+        if (validLines.isEmpty()) return 0
+        val existingLines =
+            context.getImportedCookiesFile().takeIf { it.exists() }?.let {
+                extractValidNetscapeLines(it.readText())
+            } ?: emptyList()
+        val merged = LinkedHashMap<Triple<String, String, String>, String>()
+        fun putLine(line: String) {
+            val payload =
+                if (line.startsWith(HTTP_ONLY_PREFIX)) line.removePrefix(HTTP_ONLY_PREFIX) else line
+            val parts = payload.split('\t')
+            val key = Triple(parts[0].trim().lowercase(Locale.ROOT), parts[2], parts[5])
+            merged[key] = line
+        }
+        existingLines.forEach(::putLine)
+        validLines.forEach(::putLine)
+        FileUtil.writeContentToFile(
+            merged.values.joinToString("\n", postfix = "\n"),
+            context.getImportedCookiesFile(),
+        )
+        syncMergedCookiesFile()
+        return validLines.size
+    }
+
+    fun clearImportedCookies() {
+        runCatching { context.getImportedCookiesFile().delete() }
+        syncMergedCookiesFile()
+    }
+
+    fun hasImportedCookies(): Boolean =
+        context.getImportedCookiesFile().let { it.exists() && it.length() > 0L }
+
+    fun getAllCookies(): List<Cookie> {
+        val merged = LinkedHashMap<Triple<String, String, String>, Cookie>()
+        getCookieListFromDatabase().getOrNull().orEmpty().forEach { c ->
+            merged[Triple(c.domain.lowercase(Locale.ROOT), c.path, c.name)] = c
+        }
+        context.getImportedCookiesFile().takeIf { it.exists() }?.let { file ->
+            parseNetscapeCookies(file.readText()).forEach { c ->
+                merged[Triple(c.domain.lowercase(Locale.ROOT), c.path, c.name)] = c
+            }
+        }
+        return merged.values.toList()
+    }
+
+    fun getMergedCookiesFileContent(): String {
+        val lines = LinkedHashMap<Triple<String, String, String>, String>()
+        getCookieListFromDatabase().getOrNull().orEmpty().forEach { c ->
+            lines[Triple(c.domain.lowercase(Locale.ROOT), c.path, c.name)] =
+                c.toNetscapeCookieString()
+        }
+        context.getImportedCookiesFile().takeIf { it.exists() }?.let { file ->
+            extractValidNetscapeLines(file.readText()).forEach { line ->
+                val payload =
+                    if (line.startsWith(HTTP_ONLY_PREFIX)) line.removePrefix(HTTP_ONLY_PREFIX)
+                    else line
+                val parts = payload.split('\t')
+                lines[Triple(parts[0].trim().lowercase(Locale.ROOT), parts[2], parts[5])] = line
+            }
+        }
+        return buildString {
+            append(COOKIE_HEADER)
+            lines.values.forEach { append(it).append('\n') }
+        }
+    }
+
+    fun syncMergedCookiesFile(): List<Cookie> {
+        val all = getAllCookies()
+        if (all.isNotEmpty()) {
+            FileUtil.writeContentToFile(getMergedCookiesFileContent(), context.getCookiesFile())
+        } else {
+            runCatching { context.getCookiesFile().delete() }
+        }
+        return all
+    }
+
     fun List<Cookie>.toCookiesFileContent(): String =
         this.fold(StringBuilder(COOKIE_HEADER)) { acc, cookie ->
                 acc.append(cookie.toNetscapeCookieString()).append("\n")
             }
             .toString()
 
-    fun getCookiesContentFromDatabase(): Result<String> =
-        getCookieListFromDatabase().mapCatching { it.toCookiesFileContent() }
+    fun getCookiesContentFromDatabase(): Result<String> = runCatching {
+        val all = getAllCookies()
+        if (all.isEmpty()) throw Exception("There is no cookies in the database!")
+        getMergedCookiesFileContent()
+    }
 
     private fun YoutubeDLRequest.enableAria2c(): YoutubeDLRequest =
         this.addOption("--downloader", "libaria2c.so")
@@ -500,6 +729,7 @@ object DownloadUtil {
                     HIGH -> "abr~192"
                     MEDIUM -> "abr~128"
                     LOW -> "abr~64"
+                    ULTRA_LOW -> "abr~32"
                     else -> ""
                 }
             return@run connectWithDelimiter(format, quality, delimiter = ",")
@@ -544,8 +774,20 @@ object DownloadUtil {
         sorter: String,
     ) =
         preferences.run {
-            if (formatSorting && sortingFields.isNotEmpty()) addOption("-S", sortingFields)
-            else if (sorter.isNotEmpty()) addOption("-S", sorter) else {}
+            val baseSorter =
+                if (formatSorting && sortingFields.isNotEmpty()) sortingFields else sorter
+            val finalSorter =
+                if (
+                    preferOriginalAudio &&
+                        !baseSorter.split(',').any {
+                            it.trim().removePrefix("+").substringBefore(':') == "lang"
+                        }
+                ) {
+                    connectWithDelimiter("lang", baseSorter, delimiter = ",")
+                } else {
+                    baseSorter
+                }
+            if (finalSorter.isNotEmpty()) addOption("-S", finalSorter)
         }
 
     @CheckResult
@@ -683,10 +925,15 @@ object DownloadUtil {
 
             request
                 .apply {
-                    addOption("--no-mtime")
+                    if (!preserveUploadTime) {
+                        addOption("--no-mtime")
+                    }
                     //                addOption("-v")
                     if (cookies) {
                         enableCookies(userAgentString)
+                    }
+                    if (sanitizeFilenames) {
+                        addOption("--windows-filenames")
                     }
                     if (restrictFilenames) {
                         addOption("--restrict-filenames")
@@ -697,6 +944,7 @@ object DownloadUtil {
                     if (forceIpv4) {
                         addOption("-4")
                     }
+                    applyJsRuntimePolicy(url, this@with)
                     if (debug) {
                         addOption("-v")
                     }
@@ -794,6 +1042,17 @@ object DownloadUtil {
 
                     addOption("-o", outputBuilder.append(output).toString())
 
+                    val storageCheckDir =
+                        if (sdcard) getExternalTempDir().absolutePath else pathBuilder.toString()
+                    val availableBytes = FileUtil.getAvailableBytes(storageCheckDir)
+                    if (availableBytes in 0 until MIN_FREE_SPACE_BYTES) {
+                        return Result.failure(
+                            IOException(
+                                "$LOW_STORAGE_MARKER: ${context.getString(R.string.error_low_storage_space)}"
+                            )
+                        )
+                    }
+
                     for (s in request.buildCommand()) Log.d(TAG, s)
                 }
                 .runCatching {
@@ -880,7 +1139,8 @@ object DownloadUtil {
         preferences: DownloadPreferences,
         progressCallback: ((Float, Long, String) -> Unit),
     ): Result<YoutubeDLResponse> {
-        val urlList = urlString.split(Regex("[\n ]")).filter { it.isNotBlank() }
+        val urlList =
+            urlString.split(Regex("[\n ]")).filter { it.isNotBlank() && !it.startsWith("-") }
 
         val request =
             with(preferences) {
@@ -898,7 +1158,10 @@ object DownloadUtil {
                     }
                     addOption(
                         "--config-locations",
-                        FileUtil.writeContentToFile(template.template, context.getConfigFile())
+                        FileUtil.writeContentToFile(
+                                template.template,
+                                context.getConfigFile("_${taskId.hashCode()}"),
+                            )
                             .absolutePath,
                     )
                     if (cookies) {
@@ -921,7 +1184,7 @@ object DownloadUtil {
         downloadPreferences.run {
             val taskId = Downloader.makeKey(url = url, templateName = template.name)
             val notificationId = taskId.toNotificationId()
-            val urlList = url.split(Regex("[\n ]")).filter { it.isNotBlank() }
+            val urlList = url.split(Regex("[\n ]")).filter { it.isNotBlank() && !it.startsWith("-") }
 
             ToastUtil.makeToastSuspend(context.getString(R.string.start_execute))
             val request =
@@ -939,7 +1202,10 @@ object DownloadUtil {
                     }
                     addOption(
                         "--config-locations",
-                        FileUtil.writeContentToFile(template.template, context.getConfigFile())
+                        FileUtil.writeContentToFile(
+                                template.template,
+                                context.getConfigFile("_${taskId.hashCode()}"),
+                            )
                             .absolutePath,
                     )
                     if (cookies) {

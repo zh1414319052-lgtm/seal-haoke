@@ -3,6 +3,7 @@ package com.junkfood.seal.ui.component
 import android.content.res.Configuration
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Edit
@@ -133,11 +135,16 @@ fun FormatVideoPreview(
                 )
             }
 
+            val menuPalette = com.junkfood.seal.ui.theme.LocalDeepSeaPalette.current
             DropdownMenu(
                 modifier = Modifier.align(Alignment.BottomEnd),
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
                 scrollState = rememberScrollState(),
+                containerColor = menuPalette.surfaceMenu,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, menuPalette.borderSubtle),
+                tonalElevation = 0.dp,
             ) {
                 DropdownMenuItem(
                     leadingIcon = { Icon(imageVector = Icons.Outlined.Edit, null) },
@@ -288,11 +295,51 @@ fun FormatItem(
 
         val firstLineText = connectWithDelimiter(fileSizeText, tbrText, delimiter = " ")
 
-        val secondLineText = connectWithDelimiter(ext, codec, delimiter = " ").uppercase()
+        val langTag =
+            if (formatInfo.isAudioOnly() && !language.isNullOrEmpty()) "[$language]" else null
+        val isOriginalAudio =
+            formatInfo.isAudioOnly() &&
+                (formatNote?.contains("original", ignoreCase = true) == true ||
+                    (languagePreference ?: -1) > 0)
+        val originalTag =
+            if (isOriginalAudio) stringResource(R.string.original_audio_tag) else null
+        val secondLineText =
+            connectWithDelimiter(ext, codec, langTag, originalTag, delimiter = " ").uppercase()
+
+        val audioTrackNote =
+            if (formatInfo.isAudioOnly()) {
+                buildString {
+                        if (
+                            !language.isNullOrEmpty() &&
+                                format?.contains(language, ignoreCase = true) != true
+                        ) {
+                            append("[$language]")
+                        }
+                        if (
+                            !formatNote.isNullOrEmpty() &&
+                                format?.contains(formatNote, ignoreCase = true) != true
+                        ) {
+                            val cleanNote =
+                                if (formatNote.startsWith("medium, ", ignoreCase = true)) {
+                                    formatNote.substringAfter("medium, ")
+                                } else formatNote
+                            if (isNotEmpty()) append(" ")
+                            append(cleanNote)
+                        }
+                    }
+                    .takeIf { it.isNotBlank() }
+            } else null
+
+        val titleText =
+            if (audioTrackNote != null) {
+                connectWithBlank((format ?: formatId).orEmpty(), "($audioTrackNote)")
+            } else {
+                format.toString()
+            }
 
         FormatItem(
             modifier = modifier,
-            title = format.toString(),
+            title = titleText,
             containsAudio = formatInfo.containsAudio(),
             containsVideo = formatInfo.containsVideo(),
             firstLineText = firstLineText,

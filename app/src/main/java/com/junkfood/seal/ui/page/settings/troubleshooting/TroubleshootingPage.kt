@@ -1,5 +1,6 @@
 package com.junkfood.seal.ui.page.settings.troubleshooting
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -7,7 +8,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Cookie
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.material.icons.outlined.Update
@@ -16,8 +19,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -31,14 +36,25 @@ import com.junkfood.seal.App
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.Route
 import com.junkfood.seal.ui.common.booleanState
+import com.junkfood.seal.ui.component.ConfirmButton
+import com.junkfood.seal.ui.component.DialogSingleChoiceItem
+import com.junkfood.seal.ui.component.DismissButton
 import com.junkfood.seal.ui.component.PreferenceInfo
 import com.junkfood.seal.ui.component.PreferenceItem
 import com.junkfood.seal.ui.component.PreferenceSubtitle
 import com.junkfood.seal.ui.component.PreferenceSwitch
+import com.junkfood.seal.ui.component.SealDialog
 import com.junkfood.seal.ui.page.settings.BasePreferencePage
 import com.junkfood.seal.ui.page.settings.general.YtdlpUpdateChannelDialog
+import com.junkfood.seal.util.EJS_REMOTE_COMPONENTS
+import com.junkfood.seal.util.JS_RUNTIME_ALWAYS
+import com.junkfood.seal.util.JS_RUNTIME_DISABLED
+import com.junkfood.seal.util.JS_RUNTIME_MODE
+import com.junkfood.seal.util.JS_RUNTIME_YOUTUBE_ONLY
+import com.junkfood.seal.util.PreferenceUtil.getInt
 import com.junkfood.seal.util.PreferenceUtil.getString
 import com.junkfood.seal.util.PreferenceUtil.updateBoolean
+import com.junkfood.seal.util.PreferenceUtil.updateInt
 import com.junkfood.seal.util.RESTRICT_FILENAMES
 import com.junkfood.seal.util.UpdateUtil
 import com.junkfood.seal.util.YT_DLP_VERSION
@@ -72,7 +88,7 @@ fun TroubleShootingPage(
                     )
                     val knownIssueUrlSeal = "https://github.com/JunkFood02/Seal/issues/1399"
                     PreferenceItem(
-                        title = "Seal Issue Tracker",
+                        title = stringResource(R.string.seal_issue_tracker),
                         description = null,
                         icon = Icons.AutoMirrored.Outlined.OpenInNew,
                         onClick = { uriHandler.openUri(knownIssueUrlSeal) },
@@ -80,7 +96,7 @@ fun TroubleShootingPage(
 
                     val knownIssueUrlYtdlp = "https://github.com/yt-dlp/yt-dlp/issues/3766"
                     PreferenceItem(
-                        title = "yt-dlp Issue Tracker",
+                        title = stringResource(R.string.ytdlp_issue_tracker),
                         description = null,
                         icon = Icons.AutoMirrored.Outlined.OpenInNew,
                         onClick = { uriHandler.openUri(knownIssueUrlYtdlp) },
@@ -158,6 +174,76 @@ fun TroubleShootingPage(
                 )
                 if (showYtdlpDialog) {
                     YtdlpUpdateChannelDialog(onDismissRequest = { showYtdlpDialog = false })
+                }
+            }
+
+            item {
+                var jsRuntimeMode by remember {
+                    mutableIntStateOf(JS_RUNTIME_MODE.getInt(JS_RUNTIME_ALWAYS))
+                }
+                var showJsRuntimeDialog by remember { mutableStateOf(false) }
+                val modeLabel =
+                    when (jsRuntimeMode) {
+                        JS_RUNTIME_YOUTUBE_ONLY -> stringResource(R.string.js_runtime_youtube_only)
+                        JS_RUNTIME_DISABLED -> stringResource(R.string.js_runtime_disabled)
+                        else -> stringResource(R.string.js_runtime_always)
+                    }
+                PreferenceItem(
+                    title = stringResource(R.string.js_runtime_mode),
+                    description = modeLabel,
+                    icon = Icons.Outlined.Memory,
+                    onClick = { showJsRuntimeDialog = true },
+                )
+                if (showJsRuntimeDialog) {
+                    var selected by remember { mutableIntStateOf(jsRuntimeMode) }
+                    SealDialog(
+                        onDismissRequest = { showJsRuntimeDialog = false },
+                        icon = { Icon(Icons.Outlined.Memory, null) },
+                        title = { Text(stringResource(R.string.js_runtime_mode)) },
+                        text = {
+                            Column {
+                                DialogSingleChoiceItem(
+                                    text = stringResource(R.string.js_runtime_always),
+                                    selected = selected == JS_RUNTIME_ALWAYS,
+                                ) {
+                                    selected = JS_RUNTIME_ALWAYS
+                                }
+                                DialogSingleChoiceItem(
+                                    text = stringResource(R.string.js_runtime_youtube_only),
+                                    selected = selected == JS_RUNTIME_YOUTUBE_ONLY,
+                                ) {
+                                    selected = JS_RUNTIME_YOUTUBE_ONLY
+                                }
+                                DialogSingleChoiceItem(
+                                    text = stringResource(R.string.js_runtime_disabled),
+                                    selected = selected == JS_RUNTIME_DISABLED,
+                                ) {
+                                    selected = JS_RUNTIME_DISABLED
+                                }
+                            }
+                        },
+                        dismissButton = { DismissButton { showJsRuntimeDialog = false } },
+                        confirmButton = {
+                            ConfirmButton {
+                                jsRuntimeMode = selected
+                                JS_RUNTIME_MODE.updateInt(selected)
+                                showJsRuntimeDialog = false
+                            }
+                        },
+                    )
+                }
+            }
+
+            item {
+                var ejsRemote by EJS_REMOTE_COMPONENTS.booleanState
+                PreferenceSwitch(
+                    title = stringResource(R.string.ejs_remote_components),
+                    description = stringResource(R.string.ejs_remote_components_desc),
+                    icon = Icons.Outlined.CloudDownload,
+                    isChecked = ejsRemote,
+                ) {
+                    ejsRemote = !ejsRemote
+                    EJS_REMOTE_COMPONENTS.updateBoolean(ejsRemote)
                 }
             }
 

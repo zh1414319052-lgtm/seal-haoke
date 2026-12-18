@@ -1,10 +1,12 @@
 package com.junkfood.seal.ui.page.settings.network
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Cookie
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.OfflineBolt
 import androidx.compose.material.icons.outlined.SettingsEthernet
 import androidx.compose.material.icons.outlined.SignalCellular4Bar
@@ -12,6 +14,7 @@ import androidx.compose.material.icons.outlined.SignalCellularConnectedNoInterne
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -19,6 +22,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -26,23 +30,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import com.junkfood.seal.R
+import com.junkfood.seal.download.DownloaderV2
 import com.junkfood.seal.ui.common.booleanState
 import com.junkfood.seal.ui.component.BackButton
+import com.junkfood.seal.ui.component.ConfirmButton
+import com.junkfood.seal.ui.component.DialogSingleChoiceItem
+import com.junkfood.seal.ui.component.DismissButton
 import com.junkfood.seal.ui.component.PreferenceInfo
 import com.junkfood.seal.ui.component.PreferenceItem
 import com.junkfood.seal.ui.component.PreferenceSubtitle
 import com.junkfood.seal.ui.component.PreferenceSwitch
 import com.junkfood.seal.ui.component.PreferenceSwitchWithDivider
+import com.junkfood.seal.ui.component.SealDialog
 import com.junkfood.seal.util.ARIA2C
 import com.junkfood.seal.util.CELLULAR_DOWNLOAD
 import com.junkfood.seal.util.COOKIES
 import com.junkfood.seal.util.CUSTOM_COMMAND
+import com.junkfood.seal.util.ConcurrentDownloadOptions
 import com.junkfood.seal.util.FORCE_IPV4
+import com.junkfood.seal.util.MAX_CONCURRENT_DOWNLOADS
 import com.junkfood.seal.util.PROXY
+import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
 import com.junkfood.seal.util.PreferenceUtil.updateBoolean
+import com.junkfood.seal.util.PreferenceUtil.updateInt
 import com.junkfood.seal.util.PreferenceUtil.updateValue
 import com.junkfood.seal.util.RATE_LIMIT
+import org.koin.compose.koinInject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,6 +68,9 @@ fun NetworkPreferences(navigateToCookieProfilePage: () -> Unit = {}, onNavigateB
         )
 
     var showConcurrentDownloadDialog by remember { mutableStateOf(false) }
+    var showMaxTasksDialog by remember { mutableStateOf(false) }
+    var maxConcurrentTasks by remember { mutableIntStateOf(PreferenceUtil.getMaxConcurrentDownloads()) }
+    val downloader: DownloaderV2 = koinInject()
     var showRateLimitDialog by remember { mutableStateOf(false) }
     var showProxyDialog by remember { mutableStateOf(false) }
     var aria2c by remember { mutableStateOf(ARIA2C.getBoolean()) }
@@ -145,6 +162,16 @@ fun NetworkPreferences(navigateToCookieProfilePage: () -> Unit = {}, onNavigateB
                 }
                 item {
                     PreferenceItem(
+                        title = stringResource(id = R.string.max_concurrent_tasks),
+                        description =
+                            stringResource(R.string.max_concurrent_tasks_desc, maxConcurrentTasks),
+                        icon = Icons.Outlined.Download,
+                    ) {
+                        showMaxTasksDialog = true
+                    }
+                }
+                item {
+                    PreferenceItem(
                         title = stringResource(id = R.string.concurrent_download),
                         description = stringResource(R.string.concurrent_download_desc),
                         icon = Icons.Outlined.OfflineBolt,
@@ -177,6 +204,35 @@ fun NetworkPreferences(navigateToCookieProfilePage: () -> Unit = {}, onNavigateB
         },
     )
 
+    if (showMaxTasksDialog) {
+        var selected by remember { mutableIntStateOf(maxConcurrentTasks) }
+        SealDialog(
+            onDismissRequest = { showMaxTasksDialog = false },
+            icon = { Icon(Icons.Outlined.Download, null) },
+            title = { Text(stringResource(R.string.max_concurrent_tasks)) },
+            text = {
+                Column {
+                    ConcurrentDownloadOptions.forEach { count ->
+                        DialogSingleChoiceItem(
+                            text = stringResource(R.string.max_concurrent_tasks_option, count),
+                            selected = selected == count,
+                        ) {
+                            selected = count
+                        }
+                    }
+                }
+            },
+            dismissButton = { DismissButton { showMaxTasksDialog = false } },
+            confirmButton = {
+                ConfirmButton {
+                    maxConcurrentTasks = selected
+                    MAX_CONCURRENT_DOWNLOADS.updateInt(selected)
+                    downloader.schedulePending()
+                    showMaxTasksDialog = false
+                }
+            },
+        )
+    }
     if (showConcurrentDownloadDialog) {
         ConcurrentDownloadDialog { showConcurrentDownloadDialog = false }
     }

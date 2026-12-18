@@ -44,13 +44,13 @@ android {
     buildFeatures { buildConfig = true }
 
     defaultConfig {
-        applicationId = "com.junkfood.seal"
+        applicationId = "com.junkfood.seal.haoke"
         minSdk = 24
         targetSdk = 35
-        versionCode = 200_000_150
-        check(versionCode == currentVersionCode)
+        versionCode = 200_000_170
+        check((versionCode ?: 0) >= currentVersionCode)
 
-        versionName = baseVersionName
+        versionName = "$baseVersionName-haoke.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 
@@ -109,8 +109,7 @@ android {
                 signingConfig = signingConfigs.getByName("githubPublish")
             }
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
-            resValue("string", "app_name", "Seal Debug")
+            versionNameSuffix = "-qa"
         }
     }
 
@@ -146,10 +145,13 @@ android {
     kotlinOptions { freeCompilerArgs = freeCompilerArgs + "-opt-in=kotlin.RequiresOptIn" }
 
     packaging {
-        resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
         jniLibs.useLegacyPackaging = true
     }
-    androidResources { generateLocaleConfig = true }
+    androidResources { generateLocaleConfig = false }
 
     namespace = "com.junkfood.seal"
 }
@@ -185,6 +187,7 @@ dependencies {
     implementation(libs.bundles.youtubedlAndroid)
 
     implementation(libs.mmkv)
+    implementation("org.bouncycastle:bcprov-jdk18on:1.80.2")
 
     testImplementation(libs.junit4)
     androidTestImplementation(libs.androidx.test.ext)

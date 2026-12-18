@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Update
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.Scaffold
@@ -23,38 +25,22 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.junkfood.seal.App
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.junkfood.seal.R
-import com.junkfood.seal.ui.common.intState
 import com.junkfood.seal.ui.component.BackButton
 import com.junkfood.seal.ui.component.PreferenceInfo
-import com.junkfood.seal.ui.component.PreferenceSingleChoiceItem
-import com.junkfood.seal.ui.component.PreferenceSubtitle
-import com.junkfood.seal.ui.component.PreferenceSwitchWithContainer
-import com.junkfood.seal.ui.page.UpdateDialog
-import com.junkfood.seal.util.AUTO_UPDATE
-import com.junkfood.seal.util.PRE_RELEASE
-import com.junkfood.seal.util.PreferenceUtil
-import com.junkfood.seal.util.PreferenceUtil.updateBoolean
-import com.junkfood.seal.util.PreferenceUtil.updateInt
-import com.junkfood.seal.util.STABLE
-import com.junkfood.seal.util.ToastUtil
-import com.junkfood.seal.util.UPDATE_CHANNEL
-import com.junkfood.seal.util.UpdateUtil
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.junkfood.seal.ui.component.PreferenceItem
+import com.junkfood.seal.ui.theme.LocalDeepSeaPalette
+import com.junkfood.seal.updates.HaokeUpdateController
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,67 +50,47 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
             rememberTopAppBarState(),
             canScroll = { true },
         )
-    var autoUpdate by remember { mutableStateOf(PreferenceUtil.isAutoUpdateEnabled()) }
-    var updateChannel by UPDATE_CHANNEL.intState
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
-
-    var release by remember { mutableStateOf(UpdateUtil.Release()) }
-    var showUpdateDialog by remember { mutableStateOf(false) }
-    var showUnavailableDialog by remember { mutableStateOf(App.isFDroidBuild()) }
+    val uriHandler = LocalUriHandler.current
+    val palette = LocalDeepSeaPalette.current
+    val isChecking by HaokeUpdateController.isCheckingFlow.collectAsStateWithLifecycle()
 
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = Color.Transparent,
         topBar = {
             LargeTopAppBar(
                 title = {
                     Text(modifier = Modifier, text = stringResource(id = R.string.auto_update))
                 },
                 navigationIcon = { BackButton { onNavigateBack() } },
+                colors =
+                    TopAppBarDefaults.largeTopAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = palette.surfaceTrack.copy(alpha = 0.94f),
+                    ),
                 scrollBehavior = scrollBehavior,
             )
         },
         content = { paddings ->
-            LazyColumn(modifier = Modifier.padding(paddings)) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding =
+                    PaddingValues(
+                        top = paddings.calculateTopPadding() + 8.dp,
+                        bottom = paddings.calculateBottomPadding() + 24.dp,
+                    ),
+            ) {
                 item {
-                    PreferenceSwitchWithContainer(
-                        title = stringResource(id = R.string.enable_auto_update),
-                        icon = null,
-                        isChecked = autoUpdate,
+                    PreferenceItem(
+                        title = stringResource(id = R.string.haoke_update_check),
+                        description = stringResource(id = R.string.haoke_update_check_desc),
+                        icon = Icons.Outlined.SystemUpdate,
                     ) {
-                        autoUpdate = !autoUpdate
-                        AUTO_UPDATE.updateBoolean(autoUpdate)
+                        HaokeUpdateController.checkManually(context)
                     }
                 }
                 item {
-                    PreferenceSubtitle(
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                        text = stringResource(id = R.string.update_channel),
-                    )
-                }
-                item {
-                    PreferenceSingleChoiceItem(
-                        text = stringResource(id = R.string.stable_channel),
-                        selected = updateChannel == STABLE,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    ) {
-                        updateChannel = STABLE
-                        UPDATE_CHANNEL.updateInt(updateChannel)
-                    }
-                }
-
-                item {
-                    PreferenceSingleChoiceItem(
-                        text = stringResource(id = R.string.pre_release_channel),
-                        selected = updateChannel == PRE_RELEASE,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    ) {
-                        updateChannel = PRE_RELEASE
-                        UPDATE_CHANNEL.updateInt(updateChannel)
-                    }
-                }
-                item {
-                    var isLoading by remember { mutableStateOf(false) }
                     Row(
                         horizontalArrangement = Arrangement.End,
                         modifier = Modifier.fillMaxWidth(),
@@ -132,57 +98,41 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
                         ProgressIndicatorButton(
                             modifier =
                                 Modifier.padding(horizontal = 24.dp)
-                                    .padding(top = 6.dp)
-                                    .padding(bottom = 12.dp),
-                            text = stringResource(id = R.string.check_for_updates),
-                            icon = Icons.Outlined.Update,
-                            isLoading = isLoading,
+                                    .padding(top = 6.dp, bottom = 12.dp),
+                            text = stringResource(id = R.string.haoke_update_check),
+                            icon = Icons.Outlined.SystemUpdate,
+                            isLoading = isChecking,
                         ) {
-                            if (!isLoading)
-                                scope.launch {
-                                    runCatching {
-                                            isLoading = true
-                                            withContext(Dispatchers.IO) {
-                                                UpdateUtil.checkForUpdate()?.let {
-                                                    release = it
-                                                    showUpdateDialog = true
-                                                }
-                                                    ?: ToastUtil.makeToastSuspend(
-                                                        context.getString(R.string.app_up_to_date)
-                                                    )
-                                            }
-                                            isLoading = false
-                                        }
-                                        .onFailure {
-                                            it.printStackTrace()
-                                            ToastUtil.makeToastSuspend(
-                                                context.getString(R.string.app_update_failed)
-                                            )
-                                            isLoading = false
-                                        }
-                                }
+                            if (!isChecking) {
+                                HaokeUpdateController.checkManually(context)
+                            }
                         }
                     }
-                    androidx.compose.material3.HorizontalDivider()
+                }
+                item {
+                    PreferenceItem(
+                        title = stringResource(id = R.string.haoke_tools),
+                        description = stringResource(id = R.string.haoke_tools_desc),
+                        icon = Icons.Outlined.Language,
+                    ) {
+                        uriHandler.openUri(HaokeUpdateController.HAOKE_TOOLS_URL)
+                    }
+                }
+                item {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        color = palette.borderDivider,
+                    )
                 }
                 item {
                     PreferenceInfo(
                         modifier = Modifier.padding(horizontal = 4.dp),
-                        text = stringResource(id = R.string.update_channel_desc),
+                        text = stringResource(id = R.string.haoke_update_upstream_disabled_desc),
                     )
                 }
             }
         },
     )
-    if (showUpdateDialog)
-        UpdateDialog(onDismissRequest = { showUpdateDialog = false }, release = release)
-
-    if (showUnavailableDialog) {
-        AutoUpdateUnavailableDialog {
-            showUnavailableDialog = false
-            onNavigateBack()
-        }
-    }
 }
 
 @Composable

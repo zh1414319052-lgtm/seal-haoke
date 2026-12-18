@@ -28,11 +28,12 @@ fun BasePreferencePage(
     snackbarHost: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     floatingActionButtonPosition: FabPosition = FabPosition.End,
-    containerColor: Color = MaterialTheme.colorScheme.background,
-    contentColor: Color = contentColorFor(containerColor),
+    containerColor: Color = Color.Transparent,
+    contentColor: Color = MaterialTheme.colorScheme.onBackground,
     contentWindowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets,
     content: @Composable (paddingValues: PaddingValues) -> Unit,
 ) {
+    val palette = com.junkfood.seal.ui.theme.LocalDeepSeaPalette.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val topBar =
         topBar
@@ -41,6 +42,13 @@ fun BasePreferencePage(
                     title = { Text(text = title) },
                     scrollBehavior = scrollBehavior,
                     navigationIcon = { BackButton(onClick = onBack) },
+                    colors =
+                        TopAppBarDefaults.largeTopAppBarColors(
+                            containerColor = Color.Transparent,
+                            scrolledContainerColor = palette.surfaceTrack.copy(alpha = 0.94f),
+                            titleContentColor = palette.textPrimary,
+                            navigationIconContentColor = palette.textPrimary,
+                        ),
                 )
             }
     Scaffold(

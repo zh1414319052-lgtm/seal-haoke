@@ -99,6 +99,7 @@ fun SealModalBottomSheetM2(
     sheetGesturesEnabled: Boolean = true,
     sheetContent: @Composable ColumnScope.() -> Unit = {},
 ) {
+    val palette = com.junkfood.seal.ui.theme.LocalDeepSeaPalette.current
     androidx.compose.material.ModalBottomSheetLayout(
         modifier = modifier,
         sheetShape =
@@ -109,12 +110,18 @@ fun SealModalBottomSheetM2(
                 bottomStart = 0.0.dp,
             ),
         sheetState = sheetState,
-        sheetBackgroundColor = MaterialTheme.colorScheme.surfaceContainer,
-        sheetElevation = if (sheetState.isVisible) ModalBottomSheetDefaults.Elevation else 0.dp,
+        sheetBackgroundColor = palette.surfaceSheet,
+        sheetContentColor = palette.textPrimary,
+        scrimColor = palette.scrimModal,
+        sheetElevation = 0.dp,
         sheetGesturesEnabled = sheetGesturesEnabled,
         sheetContent = {
             Column {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                Box(
+                    modifier =
+                        Modifier.fillMaxWidth().height(1.dp).background(palette.borderDockTop)
+                )
+                Surface(color = palette.surfaceSheet) {
                     Box(modifier = Modifier.padding(contentPadding)) {
                         Row(
                             modifier = modifier.padding(top = 8.dp).fillMaxWidth(),

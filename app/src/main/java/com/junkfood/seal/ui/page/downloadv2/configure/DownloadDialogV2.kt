@@ -94,6 +94,7 @@ import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.HapticFeedback.longPressHapticFeedback
 import com.junkfood.seal.ui.common.motion.materialSharedAxisX
 import com.junkfood.seal.ui.component.ButtonChip
+import com.junkfood.seal.ui.component.DiagnosticHintCard
 import com.junkfood.seal.ui.component.DrawerSheetSubtitle
 import com.junkfood.seal.ui.component.OutlinedButtonWithIcon
 import com.junkfood.seal.ui.component.SealModalBottomSheet
@@ -123,6 +124,7 @@ import com.junkfood.seal.util.AUDIO_QUALITY
 import com.junkfood.seal.util.COOKIES
 import com.junkfood.seal.util.CUSTOM_COMMAND
 import com.junkfood.seal.util.DatabaseUtil
+import com.junkfood.seal.util.DiagnosticAction
 import com.junkfood.seal.util.DownloadType
 import com.junkfood.seal.util.DownloadType.Audio
 import com.junkfood.seal.util.DownloadType.Command
@@ -131,6 +133,7 @@ import com.junkfood.seal.util.DownloadType.Video
 import com.junkfood.seal.util.DownloadType.entries
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.FORMAT_SELECTION
+import com.junkfood.seal.util.PREFER_ORIGINAL_AUDIO
 import com.junkfood.seal.util.PreferenceStrings
 import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
@@ -194,6 +197,7 @@ fun DownloadDialog(
     preferences: DownloadUtil.DownloadPreferences,
     onPreferencesUpdate: (DownloadUtil.DownloadPreferences) -> Unit,
     state: DownloadDialogViewModel.SheetState = InputUrl,
+    onDiagnosticAction: ((DiagnosticAction) -> Unit)? = null,
     onActionPost: (Action) -> Unit = {},
 ) {
     var showVideoPresetDialog by remember { mutableStateOf(false) }
@@ -219,6 +223,7 @@ fun DownloadDialog(
                     else -> {}
                 }
             },
+            onDiagnosticAction = onDiagnosticAction,
             onActionPost = onActionPost,
         )
     }
@@ -277,7 +282,12 @@ fun DownloadDialog(
 }
 
 @Composable
-private fun ErrorPage(modifier: Modifier = Modifier, state: Error, onActionPost: (Action) -> Unit) {
+private fun ErrorPage(
+    modifier: Modifier = Modifier,
+    state: Error,
+    onDiagnosticAction: ((DiagnosticAction) -> Unit)? = null,
+    onActionPost: (Action) -> Unit,
+) {
     val view = LocalView.current
     val clipboardManager = LocalClipboardManager.current
     val url =
@@ -301,6 +311,11 @@ private fun ErrorPage(modifier: Modifier = Modifier, state: Error, onActionPost:
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(top = 12.dp),
         )
+        DiagnosticHintCard(
+            throwable = state.throwable,
+            modifier = Modifier.padding(top = 12.dp, start = 20.dp, end = 20.dp),
+            onActionClick = onDiagnosticAction,
+        )
         Text(
             text = state.throwable.message.toString(),
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -314,7 +329,9 @@ private fun ErrorPage(modifier: Modifier = Modifier, state: Error, onActionPost:
         )
 
         Row(modifier = Modifier) {
-            FilledTonalButton(onClick = { onActionPost(state.action) }) { Text("Retry") }
+            FilledTonalButton(onClick = { onActionPost(state.action) }) {
+                Text(stringResource(R.string.retry))
+            }
             Spacer(Modifier.width(8.dp))
             Button(
                 onClick = {
@@ -341,6 +358,7 @@ private fun DownloadDialogContent(
     preferences: DownloadUtil.DownloadPreferences,
     onPreferencesUpdate: (DownloadUtil.DownloadPreferences) -> Unit,
     onPresetEdit: (DownloadType?) -> Unit,
+    onDiagnosticAction: ((DiagnosticAction) -> Unit)? = null,
     onActionPost: (Action) -> Unit,
 ) {
     AnimatedContent(
@@ -397,7 +415,11 @@ private fun DownloadDialogContent(
             }
 
             is Error -> {
-                ErrorPage(state = state, onActionPost = onActionPost)
+                ErrorPage(
+                    state = state,
+                    onDiagnosticAction = onDiagnosticAction,
+                    onActionPost = onActionPost,
+                )
             }
 
             is Loading -> {
@@ -757,15 +779,16 @@ private fun AdditionalSettings(
     onPreferenceUpdate: () -> Unit,
 ) {
     val cookiesProfiles by DatabaseUtil.getCookiesFlow().collectAsStateWithLifecycle(emptyList())
+    val hasImportedCookies = remember { DownloadUtil.hasImportedCookies() }
     var showCookiesDialog by rememberSaveable { mutableStateOf(false) }
 
     with(preference) {
         Row(modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            if (cookiesProfiles.isNotEmpty()) {
+            if (cookiesProfiles.isNotEmpty() || hasImportedCookies) {
                 VideoFilterChip(
                     selected = preference.cookies,
                     onClick = {
-                        if (isQuickDownload) {
+                        if (isQuickDownload || cookiesProfiles.isEmpty()) {
                             COOKIES.updateBoolean(!cookies)
                             onPreferenceUpdate()
                         } else {
@@ -775,6 +798,16 @@ private fun AdditionalSettings(
                     label = stringResource(id = R.string.cookies),
                 )
             }
+
+            VideoFilterChip(
+                selected = preferOriginalAudio,
+                enabled = selectedType != Command,
+                onClick = {
+                    PREFER_ORIGINAL_AUDIO.updateBoolean(!preferOriginalAudio)
+                    onPreferenceUpdate()
+                },
+                label = stringResource(R.string.prefer_original_audio),
+            )
 
             VideoFilterChip(
                 selected = downloadSubtitle,

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">海豹视频下载</string>
+    <string name="title_activity_share">一键下载</string>
+    <string name="unknown_error_title">糟糕！出现了不可预知的错误</string>
+    <string name="shortcut_paste_download_short">粘贴并下载</string>
+    <string name="shortcut_paste_download_long">粘贴链接并下载</string>
+    <string name="shortcut_open_history">下载记录</string>
+</resources>

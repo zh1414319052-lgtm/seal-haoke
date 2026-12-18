@@ -6,6 +6,7 @@ import android.content.Intent
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
+import android.os.StatFs
 import android.provider.DocumentsContract
 import android.util.Log
 import android.webkit.MimeTypeMap
@@ -14,6 +15,7 @@ import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import com.junkfood.seal.App.Companion.context
 import com.junkfood.seal.R
+import com.junkfood.seal.util.PreferenceUtil.getBoolean
 import java.io.File
 import okhttp3.internal.closeQuietly
 
@@ -98,6 +100,53 @@ object FileUtil {
             }
         }
 
+    private val ILLEGAL_FILENAME_CHARS = Regex("""[\\/:*?"<>|\u0000-\u001F]""")
+
+    fun sanitizeFileName(name: String): String {
+        val sanitized = ILLEGAL_FILENAME_CHARS.replace(name, "_")
+        return sanitized.trimEnd('.', ' ').ifEmpty { "download" }
+    }
+
+    fun isFileExists(path: String?): Boolean {
+        if (path.isNullOrBlank()) return false
+        return runCatching {
+                if (path.startsWith("content://")) {
+                    DocumentFile.fromSingleUri(context, Uri.parse(path))?.exists() == true
+                } else {
+                    File(path).exists()
+                }
+            }
+            .getOrDefault(false)
+    }
+
+    fun getAvailableBytes(dirPath: String): Long =
+        runCatching {
+                var target = File(dirPath)
+                while (!target.exists()) {
+                    target = target.parentFile ?: break
+                }
+                val stat = StatFs(target.absolutePath)
+                stat.availableBytes
+            }
+            .getOrDefault(-1L)
+
+    fun getDirectoryStats(vararg dirs: File?): Pair<Int, Long> {
+        var count = 0
+        var totalBytes = 0L
+        val seen = HashSet<String>()
+        dirs.filterNotNull().forEach { dir ->
+            val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            if (!seen.add(canonical) || !dir.exists()) return@forEach
+            dir.walkTopDown().forEach { file ->
+                if (file.isFile && !file.isHidden) {
+                    count++
+                    totalBytes += file.length()
+                }
+            }
+        }
+        return count to totalBytes
+    }
+
     fun deleteFile(path: String) =
         path.runCatching {
             if (!File(path).delete()) DocumentFile.fromSingleUri(context, Uri.parse(this))?.delete()
@@ -143,12 +192,14 @@ object FileUtil {
                     val mimeType =
                         MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.extension) ?: "*/*"
 
+                    val targetName =
+                        if (SANITIZE_FILENAMES.getBoolean()) sanitizeFileName(it.name) else it.name
                     val destUri =
                         DocumentsContract.createDocument(
                             context.contentResolver,
                             destDir,
                             mimeType,
-                            it.name,
+                            targetName,
                         ) ?: return@forEach
 
                     val inputStream = it.inputStream()
@@ -180,6 +231,12 @@ object FileUtil {
     fun Context.getConfigFile(suffix: String = "") = File(getConfigDirectory(), "config$suffix.txt")
 
     fun Context.getCookiesFile() = File(getConfigDirectory(), "cookies.txt")
+
+    fun Context.getImportedCookiesFile() = File(filesDir, "imported_cookies.txt")
+
+    fun Context.getApkCacheDir(): File? = getExternalFilesDir("apk")
+
+    fun Context.getYtdlpCacheDir(): File = File(cacheDir, "yt-dlp-cache")
 
     fun getExternalTempDir() =
         File(getExternalDownloadDirectory(), "tmp").apply {
@@ -217,7 +274,7 @@ object FileUtil {
         val path: String = treeUri.path.toString()
         Log.d(TAG, path)
         if (!path.contains("primary:")) {
-            ToastUtil.makeToast("This directory is not supported")
+            ToastUtil.makeToast(R.string.unsupported_directory)
             return getExternalDownloadDirectory().absolutePath
         }
         val last: String = path.split("primary:").last()

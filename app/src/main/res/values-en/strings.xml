@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Seal</string>
+    <string name="title_activity_share">Quick download</string>
+    <string name="unknown_error_title">Oops! Something went wrong</string>
+    <string name="shortcut_paste_download_short">Paste &amp; download</string>
+    <string name="shortcut_paste_download_long">Paste link and download</string>
+    <string name="shortcut_open_history">Downloads</string>
+</resources>

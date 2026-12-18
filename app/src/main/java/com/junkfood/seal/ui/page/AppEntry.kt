@@ -1,7 +1,6 @@
 package com.junkfood.seal.ui.page
 
 import android.webkit.CookieManager
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -9,10 +8,13 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,11 +43,15 @@ import com.junkfood.seal.ui.common.animatedComposableVariant
 import com.junkfood.seal.ui.common.arg
 import com.junkfood.seal.ui.common.id
 import com.junkfood.seal.ui.common.slideInVerticallyComposable
+import com.junkfood.seal.ui.component.DeepSeaBackdrop
+import com.junkfood.seal.ui.component.FloatingSplitDock
+import com.junkfood.seal.ui.component.LocalSetFloatingDockHidden
 import com.junkfood.seal.ui.page.command.TaskListPage
 import com.junkfood.seal.ui.page.command.TaskLogPage
 import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel
 import com.junkfood.seal.ui.page.downloadv2.DownloadPageV2
 import com.junkfood.seal.ui.page.settings.SettingsPage
+import com.junkfood.seal.updates.HaokeUpdateHost
 import com.junkfood.seal.ui.page.settings.about.AboutPage
 import com.junkfood.seal.ui.page.settings.about.CreditsPage
 import com.junkfood.seal.ui.page.settings.about.SponsorsPage
@@ -75,19 +81,31 @@ private val TopDestinations =
     listOf(Route.HOME, Route.TASK_LIST, Route.SETTINGS_PAGE, Route.DOWNLOADS)
 
 @Composable
-fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
+fun AppEntry(
+    dialogViewModel: DownloadDialogViewModel,
+    pendingRoute: String? = null,
+    onPendingRouteConsumed: () -> Unit = {},
+) {
 
     val navController = rememberNavController()
     val context = LocalContext.current
     val view = LocalView.current
     val windowWidth = LocalWindowWidthState.current
+    val isExpanded = windowWidth == WindowWidthSizeClass.Expanded
     val sheetState by dialogViewModel.sheetStateFlow.collectAsStateWithLifecycle()
+    val sheetValue by dialogViewModel.sheetValueFlow.collectAsStateWithLifecycle()
     val cookiesViewModel: CookiesViewModel = koinViewModel()
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    var hideFloatingDock by remember { mutableStateOf(false) }
     val versionReport = App.packageInfo.versionName.toString()
     val appName = stringResource(R.string.app_name)
     val scope = rememberCoroutineScope()
+
+    val onMenuOpen: () -> Unit = {
+        view.slightHapticFeedback()
+        scope.launch { drawerState.open() }
+    }
 
     val onNavigateBack: () -> Unit = {
         with(navController) {
@@ -97,9 +115,14 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
         }
     }
 
-    if (sheetState is DownloadDialogViewModel.SheetState.Configure) {
-        if (navController.currentDestination?.route != Route.HOME) {
-            navController.popBackStack(route = Route.HOME, inclusive = false, saveState = true)
+    LaunchedEffect(sheetState, sheetValue) {
+        if (
+            sheetState is DownloadDialogViewModel.SheetState.Configure ||
+                sheetValue == DownloadDialogViewModel.SheetValue.Expanded
+        ) {
+            if (navController.currentDestination?.route != Route.HOME) {
+                navController.popBackStack(route = Route.HOME, inclusive = false, saveState = true)
+            }
         }
     }
 
@@ -112,73 +135,121 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    LaunchedEffect(pendingRoute) {
+        val target = pendingRoute ?: return@LaunchedEffect
+        if (target == Route.HOME) {
+            navController.popBackStack(route = Route.HOME, inclusive = false)
+        } else if (navController.currentDestination?.route != target) {
+            navController.navigate(target) { launchSingleTop = true }
+        }
+        onPendingRouteConsumed()
+    }
+
+    val navigateTopLevel: (String) -> Unit = { route ->
+        if (currentRoute != route) {
+            hideFloatingDock = false
+            navController.navigate(route) {
+                launchSingleTop = true
+                popUpTo(route = Route.HOME)
+            }
+        }
+    }
+
+    DeepSeaBackdrop(modifier = Modifier.fillMaxSize()) {
         NavigationDrawer(
             windowWidth = windowWidth,
             drawerState = drawerState,
             currentRoute = currentRoute,
             currentTopDestination = currentTopDestination,
             showQuickSettings = true,
-            gesturesEnabled = currentRoute == Route.HOME,
+            gesturesEnabled = currentRoute in TopDestinations,
             onDismissRequest = { drawerState.close() },
-            onNavigateToRoute = {
-                if (currentRoute != it) {
-                    navController.navigate(it) {
-                        launchSingleTop = true
-                        popUpTo(route = Route.HOME)
-                    }
-                }
-            },
+            onNavigateToRoute = navigateTopLevel,
             footer = {
                 Text(
-                    appName + "\n" + versionReport + "\n" + currentRoute,
+                    appName + "\n" + versionReport,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 12.dp),
                 )
             },
         ) {
-            NavHost(
-                modifier = Modifier.align(Alignment.Center),
-                navController = navController,
-                startDestination = Route.HOME,
-            ) {
-                animatedComposable(Route.HOME) {
-                    DownloadPageV2(
-                        dialogViewModel = dialogViewModel,
-                        onMenuOpen = {
-                            view.slightHapticFeedback()
-                            scope.launch { drawerState.open() }
-                        },
-                    )
-                }
-                animatedComposable(Route.DOWNLOADS) { VideoListPage { onNavigateBack() } }
-                animatedComposableVariant(Route.TASK_LIST) {
-                    TaskListPage(
-                        onNavigateBack = onNavigateBack,
-                        onNavigateToDetail = { navController.navigate(Route.TASK_LOG id it) },
-                    )
-                }
-                slideInVerticallyComposable(
-                    Route.TASK_LOG arg Route.TASK_HASHCODE,
-                    arguments = listOf(navArgument(Route.TASK_HASHCODE) { type = NavType.IntType }),
-                ) {
-                    TaskLogPage(
-                        onNavigateBack = onNavigateBack,
-                        taskHashCode = it.arguments?.getInt(Route.TASK_HASHCODE) ?: -1,
-                    )
-                }
+            CompositionLocalProvider(LocalSetFloatingDockHidden provides { hideFloatingDock = it }) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    NavHost(
+                        modifier = Modifier.fillMaxSize(),
+                        navController = navController,
+                        startDestination = Route.HOME,
+                    ) {
+                        animatedComposable(Route.HOME) {
+                            DownloadPageV2(
+                                dialogViewModel = dialogViewModel,
+                                onMenuOpen = onMenuOpen,
+                                onNavigateToRoute = { route ->
+                                    if (route in TopDestinations) {
+                                        navigateTopLevel(route)
+                                    } else {
+                                        navController.navigate(route) { launchSingleTop = true }
+                                    }
+                                },
+                            )
+                        }
+                        animatedComposable(Route.DOWNLOADS) {
+                            VideoListPage(
+                                onMenuOpen = onMenuOpen,
+                                onNavigateBack = onNavigateBack,
+                            )
+                        }
+                        animatedComposableVariant(Route.TASK_LIST) {
+                            TaskListPage(
+                                onNavigateBack = onNavigateBack,
+                                onMenuOpen = onMenuOpen,
+                                onNavigateToDetail = {
+                                    navController.navigate(Route.TASK_LOG id it)
+                                },
+                            )
+                        }
+                        slideInVerticallyComposable(
+                            Route.TASK_LOG arg Route.TASK_HASHCODE,
+                            arguments =
+                                listOf(navArgument(Route.TASK_HASHCODE) { type = NavType.IntType }),
+                        ) {
+                            TaskLogPage(
+                                onNavigateBack = onNavigateBack,
+                                taskHashCode = it.arguments?.getInt(Route.TASK_HASHCODE) ?: -1,
+                            )
+                        }
 
-                settingsGraph(
-                    onNavigateBack = onNavigateBack,
-                    onNavigateTo = { route ->
-                        navController.navigate(route = route) { launchSingleTop = true }
-                    },
-                    cookiesViewModel = cookiesViewModel,
-                )
+                        settingsGraph(
+                            onNavigateBack = onNavigateBack,
+                            onMenuOpen = onMenuOpen,
+                            onNavigateTo = { route ->
+                                navController.navigate(route = route) { launchSingleTop = true }
+                            },
+                            cookiesViewModel = cookiesViewModel,
+                        )
+                    }
+
+                    FloatingSplitDock(
+                        visible = !isExpanded && currentRoute in TopDestinations && !hideFloatingDock,
+                        currentRoute = currentRoute,
+                        onNavigateToRoute = navigateTopLevel,
+                        onDownloadClick = {
+                            if (currentRoute != Route.HOME) {
+                                navigateTopLevel(Route.HOME)
+                            }
+                            dialogViewModel.postAction(DownloadDialogViewModel.Action.ShowSheet())
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
             }
 
-            AppUpdater()
+            HaokeUpdateHost(
+                currentRoute = currentRoute,
+                hasOverlay =
+                    sheetValue != DownloadDialogViewModel.SheetValue.Hidden || drawerState.isOpen,
+            )
             YtdlpUpdater()
         }
     }
@@ -186,6 +257,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
 
 fun NavGraphBuilder.settingsGraph(
     onNavigateBack: () -> Unit,
+    onMenuOpen: (() -> Unit)? = null,
     onNavigateTo: (route: String) -> Unit,
     cookiesViewModel: CookiesViewModel,
 ) {
@@ -194,7 +266,11 @@ fun NavGraphBuilder.settingsGraph(
             DownloadDirectoryPreferences(onNavigateBack)
         }
         animatedComposable(Route.SETTINGS_PAGE) {
-            SettingsPage(onNavigateBack = onNavigateBack, onNavigateTo = onNavigateTo)
+            SettingsPage(
+                onNavigateBack = onNavigateBack,
+                onMenuOpen = onMenuOpen,
+                onNavigateTo = onNavigateTo,
+            )
         }
         animatedComposable(Route.GENERAL_DOWNLOAD_PREFERENCES) {
             GeneralDownloadPreferences(onNavigateBack = { onNavigateBack() }) {
@@ -223,9 +299,6 @@ fun NavGraphBuilder.settingsGraph(
         }
         animatedComposable(Route.INTERACTION) { InteractionPreferencePage(onBack = onNavigateBack) }
         animatedComposable(Route.LANGUAGES) { LanguagePage { onNavigateBack() } }
-        animatedComposable(Route.DOWNLOAD_DIRECTORY) {
-            DownloadDirectoryPreferences { onNavigateBack() }
-        }
         animatedComposable(Route.TEMPLATE) {
             TemplateListPage(onNavigateBack = onNavigateBack) {
                 onNavigateTo(Route.TEMPLATE_EDIT id it)

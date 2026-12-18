@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
@@ -38,6 +39,8 @@ import com.junkfood.seal.util.SDCARD_URI
 import com.junkfood.seal.util.UpdateUtil
 import com.junkfood.seal.util.VIDEO_DIRECTORY
 import com.junkfood.seal.util.YT_DLP_VERSION
+import com.junkfood.seal.util.syncLanguageFromPreference
+import com.junkfood.seal.util.wrapContextWithAppLocale
 import com.tencent.mmkv.MMKV
 import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
@@ -59,6 +62,11 @@ class App : Application() {
         super.onCreate()
         MMKV.initialize(this)
 
+        baseAppContext = applicationContext
+        context = baseAppContext
+        val effectiveLocale = syncLanguageFromPreference()
+        context = wrapContextWithAppLocale(baseAppContext, effectiveLocale)
+
         startKoin {
             androidLogger()
             androidContext(this@App)
@@ -73,7 +81,6 @@ class App : Application() {
             )
         }
 
-        context = applicationContext
         packageInfo =
             packageManager.run {
                 if (Build.VERSION.SDK_INT >= 33)
@@ -111,6 +118,11 @@ class App : Application() {
         Thread.setDefaultUncaughtExceptionHandler { _, e -> startCrashReportActivity(e) }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshLocalizedContext()
+    }
+
     private fun startCrashReportActivity(th: Throwable) {
         th.printStackTrace()
         startActivity(
@@ -131,29 +143,50 @@ class App : Application() {
         lateinit var connectivityManager: ConnectivityManager
         lateinit var packageInfo: PackageInfo
 
-        var isServiceRunning = false
+        @Volatile var isServiceRunning = false
+        @Volatile private var isServiceBinding = false
 
         private val connection =
             object : ServiceConnection {
                 override fun onServiceConnected(className: ComponentName, service: IBinder) {
                     val binder = service as DownloadService.DownloadServiceBinder
+                    isServiceBinding = false
                     isServiceRunning = true
                 }
 
-                override fun onServiceDisconnected(arg0: ComponentName) {}
+                override fun onServiceDisconnected(arg0: ComponentName) {
+                    isServiceBinding = false
+                    isServiceRunning = false
+                }
+
+                override fun onBindingDied(name: ComponentName) {
+                    isServiceBinding = false
+                    isServiceRunning = false
+                }
             }
 
+        @Synchronized
         fun startService() {
-            if (isServiceRunning) return
+            if (isServiceRunning || isServiceBinding) return
             Intent(context.applicationContext, DownloadService::class.java).also { intent ->
-                context.applicationContext.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+                isServiceBinding =
+                    runCatching {
+                            context.applicationContext.bindService(
+                                intent,
+                                connection,
+                                Context.BIND_AUTO_CREATE,
+                            )
+                        }
+                        .getOrDefault(false)
             }
         }
 
+        @Synchronized
         fun stopService() {
-            if (!isServiceRunning) return
+            if (!isServiceRunning && !isServiceBinding) return
             try {
                 isServiceRunning = false
+                isServiceBinding = false
                 context.applicationContext.run { unbindService(connection) }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -183,6 +216,7 @@ class App : Application() {
 
                 Directory.CUSTOM_COMMAND -> {
                     val path = FileUtil.getRealPath(uri)
+                    PreferenceUtil.encodeString(COMMAND_DIRECTORY, path)
                 }
 
                 Directory.SDCARD -> {
@@ -223,6 +257,16 @@ class App : Application() {
 
         fun isDebugBuild(): Boolean = BuildConfig.DEBUG
 
+        fun refreshLocalizedContext() {
+            if (!::baseAppContext.isInitialized) return
+            val effectiveLocale = syncLanguageFromPreference()
+            context = wrapContextWithAppLocale(baseAppContext, effectiveLocale)
+            if (Build.VERSION.SDK_INT >= 26) {
+                runCatching { NotificationUtil.createNotificationChannel() }
+            }
+        }
+
+        @SuppressLint("StaticFieldLeak") private lateinit var baseAppContext: Context
         @SuppressLint("StaticFieldLeak") lateinit var context: Context
     }
 }

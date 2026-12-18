@@ -1,6 +1,8 @@
 package com.junkfood.seal.ui.page
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,9 +14,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
@@ -42,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,8 +62,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -66,6 +75,7 @@ import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.LocalWindowWidthState
 import com.junkfood.seal.ui.common.Route
 import com.junkfood.seal.ui.page.downloadv2.DownloadPageImplV2
+import com.junkfood.seal.ui.theme.LocalDeepSeaPalette
 import kotlinx.coroutines.launch
 
 @Composable
@@ -83,6 +93,7 @@ fun NavigationDrawer(
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val palette = LocalDeepSeaPalette.current
 
     when (windowWidth) {
         WindowWidthSizeClass.Compact,
@@ -90,8 +101,15 @@ fun NavigationDrawer(
             ModalNavigationDrawer(
                 gesturesEnabled = gesturesEnabled,
                 drawerState = drawerState,
+                scrimColor = palette.scrimModal,
                 drawerContent = {
-                    ModalDrawerSheet(drawerState = drawerState, modifier = modifier.width(360.dp)) {
+                    ModalDrawerSheet(
+                        drawerState = drawerState,
+                        modifier = modifier.widthIn(min = 280.dp, max = 312.dp),
+                        drawerContainerColor = palette.surfaceTrack,
+                        drawerContentColor = palette.textPrimary,
+                        drawerTonalElevation = 0.dp,
+                    ) {
                         NavigationDrawerSheetContent(
                             modifier = Modifier,
                             currentRoute = currentRoute,
@@ -109,8 +127,15 @@ fun NavigationDrawer(
             ModalNavigationDrawer(
                 gesturesEnabled = drawerState.isOpen,
                 drawerState = drawerState,
+                scrimColor = palette.scrimModal,
                 drawerContent = {
-                    ModalDrawerSheet(drawerState = drawerState, modifier = modifier.width(360.dp)) {
+                    ModalDrawerSheet(
+                        drawerState = drawerState,
+                        modifier = modifier.widthIn(min = 280.dp, max = 320.dp),
+                        drawerContainerColor = palette.surfaceTrack,
+                        drawerContentColor = palette.textPrimary,
+                        drawerTonalElevation = 0.dp,
+                    ) {
                         NavigationDrawerSheetContent(
                             modifier = Modifier,
                             currentRoute = currentRoute,
@@ -124,7 +149,8 @@ fun NavigationDrawer(
             ) {
                 Row {
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        color = palette.surfaceTrack,
+                        tonalElevation = 0.dp,
                         modifier = Modifier.zIndex(1f),
                     ) {
                         Column(
@@ -165,6 +191,16 @@ fun NavigationDrawerSheetContent(
     footer: @Composable (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val palette = LocalDeepSeaPalette.current
+    val itemColors =
+        NavigationDrawerItemDefaults.colors(
+            selectedContainerColor = palette.accentActivePill,
+            selectedIconColor = palette.accentPrimary,
+            selectedTextColor = palette.accentPrimary,
+            unselectedContainerColor = Color.Transparent,
+            unselectedIconColor = palette.textSecondary,
+            unselectedTextColor = palette.textPrimary,
+        )
     Column(
         modifier =
             modifier
@@ -173,7 +209,44 @@ fun NavigationDrawerSheetContent(
                 .verticalScroll(rememberScrollState())
                 .systemBarsPadding()
     ) {
-        Spacer(Modifier.height(72.dp))
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 24.dp, bottom = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val iconShape = RoundedCornerShape(12.dp)
+            Image(
+                painter = painterResource(id = R.drawable.ic_seal_brand),
+                contentDescription = stringResource(R.string.app_name),
+                contentScale = ContentScale.Crop,
+                modifier =
+                    Modifier.size(44.dp)
+                        .clip(iconShape)
+                        .border(1.dp, palette.borderSubtle, iconShape),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style =
+                        MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.haoke_tools),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            color = palette.borderDivider,
+        )
+        Spacer(Modifier.height(6.dp))
         ProvideTextStyle(MaterialTheme.typography.labelLarge) {
             NavigationDrawerItem(
                 label = { Text(stringResource(R.string.download_queue)) },
@@ -184,6 +257,7 @@ fun NavigationDrawerSheetContent(
                         .invokeOnCompletion { onNavigateToRoute(Route.HOME) }
                 },
                 selected = currentRoute == Route.HOME,
+                colors = itemColors,
             )
             NavigationDrawerItem(
                 label = { Text(stringResource(R.string.downloads_history)) },
@@ -194,6 +268,7 @@ fun NavigationDrawerSheetContent(
                         .invokeOnCompletion { onNavigateToRoute(Route.DOWNLOADS) }
                 },
                 selected = currentRoute == Route.DOWNLOADS,
+                colors = itemColors,
             )
             NavigationDrawerItem(
                 label = { Text(stringResource(R.string.custom_command)) },
@@ -204,6 +279,7 @@ fun NavigationDrawerSheetContent(
                         .invokeOnCompletion { onNavigateToRoute(Route.TASK_LIST) }
                 },
                 selected = currentRoute == Route.TASK_LIST,
+                colors = itemColors,
             )
             NavigationDrawerItem(
                 label = { Text(stringResource(R.string.settings)) },
@@ -211,9 +287,10 @@ fun NavigationDrawerSheetContent(
                 onClick = {
                     scope
                         .launch { onDismissRequest() }
-                        .invokeOnCompletion { onNavigateToRoute(Route.SETTINGS) }
+                        .invokeOnCompletion { onNavigateToRoute(Route.SETTINGS_PAGE) }
                 },
                 selected = currentRoute == Route.SETTINGS_PAGE,
+                colors = itemColors,
             )
 
             NavigationDrawerItem(
@@ -225,19 +302,23 @@ fun NavigationDrawerSheetContent(
                         .invokeOnCompletion { onNavigateToRoute(Route.DONATE) }
                 },
                 selected = currentRoute == Route.DONATE,
+                colors = itemColors,
             )
 
             if (showQuickSettings) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    color = palette.borderDivider,
+                )
 
                 Column(
-                    modifier = Modifier.padding(start = 16.dp).padding(top = 16.dp, bottom = 12.dp),
+                    modifier = Modifier.padding(start = 16.dp).padding(top = 12.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
                         stringResource(R.string.settings),
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.tertiary,
+                        color = palette.accentPrimary,
                         modifier = Modifier,
                     )
                 }
@@ -253,6 +334,7 @@ fun NavigationDrawerSheetContent(
                             }
                     },
                     selected = currentRoute == Route.GENERAL_DOWNLOAD_PREFERENCES,
+                    colors = itemColors,
                 )
 
                 NavigationDrawerItem(
@@ -264,6 +346,7 @@ fun NavigationDrawerSheetContent(
                             .invokeOnCompletion { onNavigateToRoute(Route.DOWNLOAD_DIRECTORY) }
                     },
                     selected = currentRoute == Route.DOWNLOAD_DIRECTORY,
+                    colors = itemColors,
                 )
 
                 NavigationDrawerItem(
@@ -275,6 +358,7 @@ fun NavigationDrawerSheetContent(
                             .invokeOnCompletion { onNavigateToRoute(Route.COOKIE_PROFILE) }
                     },
                     selected = currentRoute == Route.COOKIE_PROFILE,
+                    colors = itemColors,
                 )
 
                 NavigationDrawerItem(
@@ -286,6 +370,7 @@ fun NavigationDrawerSheetContent(
                             .invokeOnCompletion { onNavigateToRoute(Route.TROUBLESHOOTING) }
                     },
                     selected = currentRoute == Route.TROUBLESHOOTING,
+                    colors = itemColors,
                 )
 
                 NavigationDrawerItem(
@@ -297,6 +382,7 @@ fun NavigationDrawerSheetContent(
                             .invokeOnCompletion { onNavigateToRoute(Route.ABOUT) }
                     },
                     selected = currentRoute == Route.ABOUT,
+                    colors = itemColors,
                 )
             }
         }

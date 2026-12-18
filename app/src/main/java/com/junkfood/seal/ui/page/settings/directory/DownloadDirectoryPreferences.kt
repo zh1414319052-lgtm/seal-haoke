@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.FolderDelete
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FolderSpecial
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SdCard
 import androidx.compose.material.icons.outlined.SnippetFolder
 import androidx.compose.material.icons.outlined.Spellcheck
@@ -52,6 +53,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -96,9 +98,12 @@ import com.junkfood.seal.util.CUSTOM_COMMAND
 import com.junkfood.seal.util.CUSTOM_OUTPUT_TEMPLATE
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.FileUtil
+import com.junkfood.seal.util.FileUtil.getApkCacheDir
 import com.junkfood.seal.util.FileUtil.getConfigDirectory
 import com.junkfood.seal.util.FileUtil.getExternalTempDir
+import com.junkfood.seal.util.FileUtil.getYtdlpCacheDir
 import com.junkfood.seal.util.OUTPUT_TEMPLATE
+import com.junkfood.seal.util.PRESERVE_UPLOAD_TIME
 import com.junkfood.seal.util.PRIVATE_DIRECTORY
 import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
@@ -106,10 +111,12 @@ import com.junkfood.seal.util.PreferenceUtil.getString
 import com.junkfood.seal.util.PreferenceUtil.updateBoolean
 import com.junkfood.seal.util.PreferenceUtil.updateString
 import com.junkfood.seal.util.RESTRICT_FILENAMES
+import com.junkfood.seal.util.SANITIZE_FILENAMES
 import com.junkfood.seal.util.SDCARD_DOWNLOAD
 import com.junkfood.seal.util.SDCARD_URI
 import com.junkfood.seal.util.SUBDIRECTORY_EXTRACTOR
 import com.junkfood.seal.util.SUBDIRECTORY_PLAYLIST_TITLE
+import com.junkfood.seal.util.toFileSizeText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -176,6 +183,23 @@ fun DownloadDirectoryPreferences(onNavigateBack: () -> Unit) {
     val isCustomCommandEnabled by remember { mutableStateOf(CUSTOM_COMMAND.getBoolean()) }
 
     var showOutputTemplateDialog by remember { mutableStateOf(false) }
+    var tempStats by remember { mutableStateOf<Pair<Int, Long>?>(null) }
+
+    LaunchedEffect(Unit) {
+        tempStats =
+            withContext(Dispatchers.IO) {
+                FileUtil.run {
+                    getDirectoryStats(
+                        context.getConfigDirectory(),
+                        getExternalTempDir(),
+                        context.getSdcardTempDir(null),
+                        context.getInternalTempDir(),
+                        context.getApkCacheDir(),
+                        context.getYtdlpCacheDir(),
+                    )
+                }
+            }
+    }
 
     val storagePermission =
         rememberPermissionState(permission = Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -364,6 +388,31 @@ fun DownloadDirectoryPreferences(onNavigateBack: () -> Unit) {
                 )
             }
             item {
+                var sanitizeFilenames by SANITIZE_FILENAMES.booleanState
+                PreferenceSwitch(
+                    title = stringResource(id = R.string.sanitize_filenames),
+                    icon = Icons.Outlined.Spellcheck,
+                    description = stringResource(id = R.string.sanitize_filenames_desc),
+                    isChecked = sanitizeFilenames,
+                ) {
+                    sanitizeFilenames = !sanitizeFilenames
+                    SANITIZE_FILENAMES.updateBoolean(sanitizeFilenames)
+                }
+            }
+            item {
+                var preserveUploadTime by PRESERVE_UPLOAD_TIME.booleanState
+                PreferenceSwitch(
+                    title = stringResource(id = R.string.preserve_upload_time),
+                    icon = Icons.Outlined.Schedule,
+                    description = stringResource(id = R.string.preserve_upload_time_desc),
+                    enabled = !isCustomCommandEnabled,
+                    isChecked = preserveUploadTime,
+                ) {
+                    preserveUploadTime = !preserveUploadTime
+                    PRESERVE_UPLOAD_TIME.updateBoolean(preserveUploadTime)
+                }
+            }
+            item {
                 var restrictFilenames by RESTRICT_FILENAMES.booleanState
                 PreferenceSwitch(
                     title = stringResource(id = R.string.restrict_filenames),
@@ -376,9 +425,17 @@ fun DownloadDirectoryPreferences(onNavigateBack: () -> Unit) {
                 }
             }
             item {
+                val statsDesc =
+                    tempStats?.let { (count, bytes) ->
+                        stringResource(
+                            R.string.clear_temp_files_stats,
+                            count,
+                            bytes.toFileSizeText(),
+                        )
+                    } ?: stringResource(R.string.clear_temp_files_desc)
                 PreferenceItem(
                     title = stringResource(R.string.clear_temp_files),
-                    description = stringResource(R.string.clear_temp_files_desc),
+                    description = statsDesc,
                     icon = Icons.Outlined.FolderDelete,
                     onClick = { showClearTempDialog = true },
                 )
@@ -405,15 +462,30 @@ fun DownloadDirectoryPreferences(onNavigateBack: () -> Unit) {
                 ConfirmButton {
                     showClearTempDialog = false
                     scope.launch(Dispatchers.IO) {
-                        FileUtil.clearTempFiles(context.getConfigDirectory())
                         val count =
                             FileUtil.run {
-                                clearTempFiles(getExternalTempDir()) +
+                                clearTempFiles(context.getConfigDirectory()) +
+                                    clearTempFiles(getExternalTempDir()) +
                                     clearTempFiles(context.getSdcardTempDir(null)) +
-                                    clearTempFiles(context.getInternalTempDir())
+                                    clearTempFiles(context.getInternalTempDir()) +
+                                    (context.getApkCacheDir()?.let { clearTempFiles(it) } ?: 0) +
+                                    clearTempFiles(context.getYtdlpCacheDir())
+                            }
+                        DownloadUtil.syncMergedCookiesFile()
+                        val updatedStats =
+                            FileUtil.run {
+                                getDirectoryStats(
+                                    context.getConfigDirectory(),
+                                    getExternalTempDir(),
+                                    context.getSdcardTempDir(null),
+                                    context.getInternalTempDir(),
+                                    context.getApkCacheDir(),
+                                    context.getYtdlpCacheDir(),
+                                )
                             }
 
                         withContext(Dispatchers.Main) {
+                            tempStats = updatedStats
                             snackbarHostState.showSnackbar(
                                 context.getString(R.string.clear_temp_files_count).format(count)
                             )

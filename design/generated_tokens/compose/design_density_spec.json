@@ -1,0 +1,32 @@
+{
+  "schema": "haoke-android-density-spec-v1",
+  "targetLogicalWidthDp": 360,
+  "targetLogicalHeightDp": 792,
+  "backdropBlurNodes": [
+    {
+      "board": "home",
+      "id": "home_dock_pill",
+      "backdropBlurDp": 18.0
+    },
+    {
+      "board": "home_ref",
+      "id": "home_ref_dock_pill",
+      "backdropBlurDp": 18.0
+    },
+    {
+      "board": "history",
+      "id": "history_dock_pill",
+      "backdropBlurDp": 18.0
+    },
+    {
+      "board": "settings",
+      "id": "settings_dock_pill",
+      "backdropBlurDp": 18.0
+    },
+    {
+      "board": "commands",
+      "id": "commands_dock_pill",
+      "backdropBlurDp": 18.0
+    }
+  ]
+}

@@ -1,6 +1,8 @@
 package com.junkfood.seal.ui.page.settings.interaction
 
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.Scaffold
@@ -19,8 +21,12 @@ import com.junkfood.seal.R
 import com.junkfood.seal.ui.component.BackButton
 import com.junkfood.seal.ui.component.PreferenceItem
 import com.junkfood.seal.ui.component.PreferenceSubtitle
+import com.junkfood.seal.ui.component.PreferenceSwitch
+import com.junkfood.seal.util.AUTO_READ_CLIPBOARD
 import com.junkfood.seal.util.DOWNLOAD_TYPE_INITIALIZATION
+import com.junkfood.seal.util.PreferenceUtil.getBoolean
 import com.junkfood.seal.util.PreferenceUtil.getInt
+import com.junkfood.seal.util.PreferenceUtil.updateBoolean
 import com.junkfood.seal.util.PreferenceUtil.updateInt
 import com.junkfood.seal.util.USE_PREVIOUS_SELECTION
 
@@ -61,6 +67,19 @@ fun InteractionPreferencePage(modifier: Modifier = Modifier, onBack: () -> Unit)
                         },
                 ) {
                     showDownloadTypeDialog = true
+                }
+            }
+
+            item {
+                var autoReadClipboard by remember { mutableStateOf(AUTO_READ_CLIPBOARD.getBoolean()) }
+                PreferenceSwitch(
+                    title = stringResource(R.string.auto_read_clipboard),
+                    description = stringResource(R.string.auto_read_clipboard_desc),
+                    icon = Icons.Outlined.ContentPaste,
+                    isChecked = autoReadClipboard,
+                ) {
+                    autoReadClipboard = !autoReadClipboard
+                    AUTO_READ_CLIPBOARD.updateBoolean(autoReadClipboard)
                 }
             }
         }

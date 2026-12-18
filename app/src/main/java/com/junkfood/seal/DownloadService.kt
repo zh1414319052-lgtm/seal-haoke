@@ -2,6 +2,7 @@ package com.junkfood.seal
 
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.Binder
 import android.os.Build
@@ -9,11 +10,16 @@ import android.os.IBinder
 import android.util.Log
 import com.junkfood.seal.util.NotificationUtil
 import com.junkfood.seal.util.NotificationUtil.SERVICE_NOTIFICATION_ID
+import com.junkfood.seal.util.wrapContextWithAppLocale
 
 private const val TAG = "DownloadService"
 
 /** This `Service` does nothing */
 class DownloadService : Service() {
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(wrapContextWithAppLocale(newBase))
+    }
 
     override fun onBind(intent: Intent): IBinder {
         val pendingIntent: PendingIntent =

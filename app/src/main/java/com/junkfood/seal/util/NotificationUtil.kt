@@ -194,10 +194,12 @@ object NotificationUtil {
                     PendingIntent.FLAG_IMMUTABLE or
                     PendingIntent.FLAG_UPDATE_CURRENT,
             )
+        val errorText = context.getString(textId)
         NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_seal)
             .setContentTitle(title)
-            .setContentText(context.getString(textId))
+            .setContentText(errorText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(errorText))
             .setOngoing(false)
             .addAction(
                 R.drawable.outline_content_copy_24,
