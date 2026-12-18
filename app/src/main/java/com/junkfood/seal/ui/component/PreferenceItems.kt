@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.theme.FixedAccentColors
+import com.junkfood.seal.ui.theme.LocalDeepSeaPalette
 import com.junkfood.seal.ui.theme.SealTheme
 import com.junkfood.seal.ui.theme.applyOpacity
 import com.junkfood.seal.ui.theme.harmonizeWithPrimary
@@ -585,43 +587,52 @@ fun PreferencesHintCard(
     title: String = "Title ".repeat(2),
     description: String? = "Description text ".repeat(3),
     icon: ImageVector? = Icons.Outlined.Translate,
-    containerColor: Color = FixedAccentColors.secondaryFixed,
-    contentColor: Color = FixedAccentColors.onSecondaryFixed,
+    containerColor: Color = LocalDeepSeaPalette.current.surfaceCardElevated,
+    contentColor: Color = LocalDeepSeaPalette.current.textPrimary,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
     onClick: () -> Unit = {},
 ) {
+    val palette = LocalDeepSeaPalette.current
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+    val isDefaultThemeCard = containerColor == palette.surfaceCardElevated
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .clip(MaterialTheme.shapes.extraLarge)
+                .padding(horizontal = horizontalPadding, vertical = 4.dp)
+                .clip(shape)
                 .background(containerColor)
+                .then(
+                    if (isDefaultThemeCard) Modifier.border(1.dp, palette.borderSubtle, shape)
+                    else Modifier
+                )
                 .clickable { onClick() }
-                .padding(horizontal = 12.dp, vertical = 16.dp),
+                .padding(horizontal = 14.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         icon?.let {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.padding(start = 8.dp, end = 16.dp).size(24.dp),
-                tint = contentColor,
+                modifier = Modifier.padding(start = 6.dp, end = 16.dp).size(24.dp),
+                tint = if (isDefaultThemeCard) palette.accentPrimary else contentColor,
             )
         }
         Column(
             modifier =
-                Modifier.weight(1f).padding(start = if (icon == null) 12.dp else 0.dp, end = 12.dp)
+                Modifier.weight(1f).padding(start = if (icon == null) 12.dp else 0.dp, end = 8.dp)
         ) {
             with(MaterialTheme) {
                 Text(
                     text = title,
                     maxLines = 1,
-                    style = PreferenceTitleVariant,
+                    style = typography.titleMedium,
                     color = contentColor,
                 )
                 if (description != null)
                     Text(
+                        modifier = Modifier.padding(top = 2.dp),
                         text = description,
-                        color = contentColor,
+                        color = if (isDefaultThemeCard) palette.textSecondary else contentColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         style = typography.bodyMedium,

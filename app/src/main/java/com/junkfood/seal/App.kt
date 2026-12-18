@@ -64,6 +64,16 @@ class App : Application() {
 
         baseAppContext = applicationContext
         context = baseAppContext
+        applicationScope = CoroutineScope(SupervisorJob())
+        packageInfo =
+            packageManager.run {
+                if (Build.VERSION.SDK_INT >= 33)
+                    getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+                else getPackageInfo(packageName, 0)
+            }
+        clipboard = getSystemService()!!
+        connectivityManager = getSystemService()!!
+
         val effectiveLocale = syncLanguageFromPreference()
         context = wrapContextWithAppLocale(baseAppContext, effectiveLocale)
 
@@ -81,17 +91,16 @@ class App : Application() {
             )
         }
 
-        packageInfo =
-            packageManager.run {
-                if (Build.VERSION.SDK_INT >= 33)
-                    getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
-                else getPackageInfo(packageName, 0)
-            }
-        applicationScope = CoroutineScope(SupervisorJob())
         DynamicColors.applyToActivitiesIfAvailable(this)
 
-        clipboard = getSystemService()!!
-        connectivityManager = getSystemService()!!
+        videoDownloadDir = VIDEO_DIRECTORY.getString(getExternalDownloadDirectory().absolutePath)
+        audioDownloadDir = AUDIO_DIRECTORY.getString(File(videoDownloadDir, "Audio").absolutePath)
+        if (!PreferenceUtil.containsKey(COMMAND_DIRECTORY)) {
+            COMMAND_DIRECTORY.updateString(videoDownloadDir)
+        }
+        if (Build.VERSION.SDK_INT >= 26) NotificationUtil.createNotificationChannel()
+
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> startCrashReportActivity(e) }
 
         applicationScope.launch((Dispatchers.IO)) {
             try {
@@ -106,16 +115,6 @@ class App : Application() {
                 withContext(Dispatchers.Main) { startCrashReportActivity(th) }
             }
         }
-
-        videoDownloadDir = VIDEO_DIRECTORY.getString(getExternalDownloadDirectory().absolutePath)
-
-        audioDownloadDir = AUDIO_DIRECTORY.getString(File(videoDownloadDir, "Audio").absolutePath)
-        if (!PreferenceUtil.containsKey(COMMAND_DIRECTORY)) {
-            COMMAND_DIRECTORY.updateString(videoDownloadDir)
-        }
-        if (Build.VERSION.SDK_INT >= 26) NotificationUtil.createNotificationChannel()
-
-        Thread.setDefaultUncaughtExceptionHandler { _, e -> startCrashReportActivity(e) }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

@@ -465,7 +465,7 @@
     <string name="diag_js_runtime_desc">该视频需要 JS 运行时或求解脚本，请检查 JS 运行时策略或开启远程 EJS 组件。</string>
     <string name="diag_action_open_troubleshooting">前往故障排除</string>
     <string name="diag_cookie_title">需要登录或 Cookie</string>
-    <string name="diag_cookie_desc">目标站点要求人机验证或登录，请在内置浏览器登录或导入 cookies.txt。</string>
+    <string name="diag_cookie_desc">目标站点要求人机验证、登录或新鲜 Cookie（如抖音，无需登录也可尝试）。请在内置浏览器打开（若跳转到下载 App 页可切换桌面版）或导入 cookies.txt。</string>
     <string name="diag_action_open_cookies">去配置 Cookie</string>
     <string name="diag_ytdlp_outdated_title">下载组件可能已过期</string>
     <string name="diag_ytdlp_outdated_desc">遇到 HTTP 403 或解析失败通常是网站规则更新所致，请先将 yt-dlp 更新到最新版。</string>

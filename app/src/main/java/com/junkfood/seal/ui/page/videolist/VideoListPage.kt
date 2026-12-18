@@ -522,11 +522,11 @@ fun VideoListPage(
             }
         val span: (LazyGridItemSpanScope) -> GridItemSpan = { GridItemSpan(cellCount) }
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding()),
             state = lazyListState,
             contentPadding =
                 PaddingValues(
-                    top = innerPadding.calculateTopPadding(),
+                    top = 0.dp,
                     bottom =
                         innerPadding.calculateBottomPadding() +
                             if (!isSelectEnabled && !isExpanded) FloatingDockClearanceDp else 16.dp,

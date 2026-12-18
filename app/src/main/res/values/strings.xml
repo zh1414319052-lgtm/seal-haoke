@@ -460,7 +460,7 @@
     <string name="diag_js_runtime_desc">This video requires a JavaScript runtime or solver script. Check JS runtime settings or enable remote EJS components.</string>
     <string name="diag_action_open_troubleshooting">Open troubleshooting</string>
     <string name="diag_cookie_title">Sign-in or cookies required</string>
-    <string name="diag_cookie_desc">The site asks for verification or login. Sign in via built-in browser or import cookies.txt.</string>
+    <string name="diag_cookie_desc">The site asks for verification, login, or fresh cookies. Open it in the built-in browser (switch to desktop view if redirected to an app download page) or import cookies.txt.</string>
     <string name="diag_action_open_cookies">Configure cookies</string>
     <string name="diag_ytdlp_outdated_title">Extractor may be outdated</string>
     <string name="diag_ytdlp_outdated_desc">HTTP 403 or extraction failure usually means the site changed. Try updating yt-dlp to the latest version.</string>

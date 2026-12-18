@@ -71,7 +71,7 @@ data class DeepSeaPalette(
         get() =
             Brush.verticalGradient(
                 0.0f to bgCanvas.copy(alpha = 0.0f),
-                0.42f to bgCanvas.copy(alpha = 0.85f),
+                0.32f to bgCanvas.copy(alpha = 0.90f),
                 1.0f to bgCanvas.copy(alpha = 1.0f),
             )
 }
@@ -92,8 +92,8 @@ val DeepSeaDarkPalette =
         surfaceSheet = Color(0xFA141E29L),
         surfaceDialog = Color(0xFA15202CL),
         surfaceMenu = Color(0xFC16212DL),
-        surfaceDockTop = Color(0xEB1A2734L),
-        surfaceDockBottom = Color(0xF2111A24L),
+        surfaceDockTop = Color(0xF51A2734L),
+        surfaceDockBottom = Color(0xFA111A24L),
         scrimModal = Color(0xB805090EL),
         scrimMediaPill = Color(0xBA081018L),
         borderCardTop = Color(0x24BAE6FDL),

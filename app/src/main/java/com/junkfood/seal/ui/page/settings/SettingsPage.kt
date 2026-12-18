@@ -147,12 +147,12 @@ fun SettingsPage(
         },
     ) { innerPadding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding()),
             contentPadding =
                 PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    top = 8.dp,
                     bottom =
                         innerPadding.calculateBottomPadding() +
                             if (isExpanded) 32.dp else FloatingDockClearanceDp,
@@ -169,6 +169,7 @@ fun SettingsPage(
                             title = stringResource(R.string.battery_configuration),
                             icon = Icons.Rounded.EnergySavingsLeaf,
                             description = stringResource(R.string.battery_configuration_desc),
+                            horizontalPadding = 0.dp,
                         ) {
                             launcher.launch(intent)
                             showBatteryHint =
@@ -183,6 +184,7 @@ fun SettingsPage(
                         title = stringResource(id = R.string.sponsor),
                         icon = Icons.Rounded.VolunteerActivism,
                         description = stringResource(id = R.string.sponsor_desc),
+                        horizontalPadding = 0.dp,
                     ) {
                         onNavigateTo(Route.DONATE)
                     }

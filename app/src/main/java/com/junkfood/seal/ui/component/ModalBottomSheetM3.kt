@@ -20,12 +20,16 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.junkfood.seal.ui.theme.LocalDeepSeaPalette
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,6 +84,15 @@ fun SealModalBottomSheet(
         },
         properties = properties,
     ) {
+        val sheetView = LocalView.current
+        SideEffect {
+            val window = (sheetView.parent as? DialogWindowProvider)?.window
+            if (window != null) {
+                val controller = WindowCompat.getInsetsController(window, sheetView)
+                controller.isAppearanceLightStatusBars = !palette.isDark
+                controller.isAppearanceLightNavigationBars = !palette.isDark
+            }
+        }
         Column(modifier = Modifier.fillMaxWidth().padding(paddingValues = contentPadding)) {
             content()
             Spacer(modifier = Modifier.height(24.dp))

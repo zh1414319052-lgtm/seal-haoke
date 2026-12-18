@@ -94,6 +94,7 @@ fun AppEntry(
     val isExpanded = windowWidth == WindowWidthSizeClass.Expanded
     val sheetState by dialogViewModel.sheetStateFlow.collectAsStateWithLifecycle()
     val sheetValue by dialogViewModel.sheetValueFlow.collectAsStateWithLifecycle()
+    val selectionState by dialogViewModel.selectionStateFlow.collectAsStateWithLifecycle()
     val cookiesViewModel: CookiesViewModel = koinViewModel()
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -231,7 +232,11 @@ fun AppEntry(
                     }
 
                     FloatingSplitDock(
-                        visible = !isExpanded && currentRoute in TopDestinations && !hideFloatingDock,
+                        visible =
+                            !isExpanded &&
+                                currentRoute in TopDestinations &&
+                                !hideFloatingDock &&
+                                selectionState is DownloadDialogViewModel.SelectionState.Idle,
                         currentRoute = currentRoute,
                         onNavigateToRoute = navigateTopLevel,
                         onDownloadClick = {
@@ -248,7 +253,9 @@ fun AppEntry(
             HaokeUpdateHost(
                 currentRoute = currentRoute,
                 hasOverlay =
-                    sheetValue != DownloadDialogViewModel.SheetValue.Hidden || drawerState.isOpen,
+                    sheetValue != DownloadDialogViewModel.SheetValue.Hidden ||
+                        selectionState !is DownloadDialogViewModel.SelectionState.Idle ||
+                        drawerState.isOpen,
             )
             YtdlpUpdater()
         }

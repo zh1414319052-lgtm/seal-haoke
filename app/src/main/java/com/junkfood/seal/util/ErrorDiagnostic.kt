@@ -65,7 +65,10 @@ object ErrorDiagnostic {
                     actionLabelRes = R.string.diag_action_open_troubleshooting,
                 )
 
-            lower.contains("sign in to confirm") ||
+            lower.contains("fresh cookies") ||
+                lower.contains("cookies are needed") ||
+                lower.contains("ttwid") ||
+                lower.contains("sign in to confirm") ||
                 lower.contains("not a bot") ||
                 lower.contains("use --cookies") ||
                 lower.contains("cookies-from-browser") ||
