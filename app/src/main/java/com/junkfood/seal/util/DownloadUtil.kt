@@ -3,6 +3,7 @@ package com.junkfood.seal.util
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabase.OPEN_READONLY
 import android.media.MediaCodecList
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -45,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.File
 import java.io.IOException
 import java.util.Locale
 
@@ -97,15 +99,27 @@ object DownloadUtil {
         playlistURL: String,
         downloadPreferences: DownloadPreferences = DownloadPreferences.createFromPreferences(),
         taskKey: String? = null,
-    ): Result<YoutubeDLInfo> =
-        YoutubeDL.runCatching {
+    ): Result<YoutubeDLInfo> {
+        if (ShortVideoResolver.supportsUrl(playlistURL)) {
+            val directRes =
+                ShortVideoResolver.resolve(playlistURL, downloadPreferences, taskKey)
+            if (directRes.isSuccess) return directRes
+            val th = directRes.exceptionOrNull()
+            if (
+                th is YoutubeDL.CanceledException ||
+                    (th is ShortVideoResolver.ShortVideoException && !th.allowYtdlpFallback)
+            ) {
+                return Result.failure(th)
+            }
+        }
+        return YoutubeDL.runCatching {
             ToastUtil.makeToastSuspend(context.getString(R.string.fetching_playlist_info))
             val request = YoutubeDLRequest(playlistURL)
             with(request) {
                 //            addOption("--compat-options", "no-youtube-unavailable-videos")
                 addOption("--flat-playlist")
                 addOption("--dump-single-json")
-                addOption("-o", BASENAME)
+                addOption("-o", OUTPUT_TEMPLATE_DEFAULT)
                 addOption("-R", "1")
                 addOption("--socket-timeout", "5")
                 downloadPreferences.run {
@@ -135,6 +149,7 @@ object DownloadUtil {
                 } else playlistInfo
             }
         }
+    }
 
     @CheckResult
     private fun getVideoInfo(
@@ -154,10 +169,21 @@ object DownloadUtil {
         taskKey: String? = null,
         preferences: DownloadPreferences = DownloadPreferences.createFromPreferences(),
     ): Result<VideoInfo> {
+        if (playlistIndex == null && ShortVideoResolver.supportsUrl(url)) {
+            val directRes = ShortVideoResolver.resolve(url, preferences, taskKey)
+            if (directRes.isSuccess) return directRes
+            val th = directRes.exceptionOrNull()
+            if (
+                th is YoutubeDL.CanceledException ||
+                    (th is ShortVideoResolver.ShortVideoException && !th.allowYtdlpFallback)
+            ) {
+                return Result.failure(th)
+            }
+        }
         with(preferences) {
             val request =
                 YoutubeDLRequest(url).apply {
-                    addOption("-o", BASENAME)
+                    addOption("-o", OUTPUT_TEMPLATE_DEFAULT)
                     if (restrictFilenames) {
                         addOption("--restrict-filenames")
                     }
@@ -467,6 +493,12 @@ object DownloadUtil {
     private fun YoutubeDLRequest.useDownloadArchive(): YoutubeDLRequest =
         this.addOption("--download-archive", context.getArchiveFile().absolutePath)
 
+    internal fun chromiumExpiryToUnixSeconds(raw: Long): Long {
+        if (raw <= 0L) return 0L
+        val epochOffsetMicros = 11_644_473_600_000_000L
+        return if (raw >= epochOffsetMicros) (raw - epochOffsetMicros) / 1_000_000L else raw
+    }
+
     @CheckResult
     fun getCookieListFromDatabase(): Result<List<Cookie>> = runCatching {
         CookieManager.getInstance().run {
@@ -491,13 +523,23 @@ object DownloadUtil {
                 val cookieList = mutableListOf<Cookie>()
                 query("cookies", projection, null, null, null, null, null).run {
                     while (moveToNext()) {
-                        val expiry = getLong(getColumnIndexOrThrow(CookieScheme.EXPIRY))
+                        val expiry = chromiumExpiryToUnixSeconds(getLong(getColumnIndexOrThrow(CookieScheme.EXPIRY)))
                         val name = getString(getColumnIndexOrThrow(CookieScheme.NAME))
                         val value = getString(getColumnIndexOrThrow(CookieScheme.VALUE))
                         val path = getString(getColumnIndexOrThrow(CookieScheme.PATH))
                         val secure = getLong(getColumnIndexOrThrow(CookieScheme.SECURE)) == 1L
                         val hostKey = getString(getColumnIndexOrThrow(CookieScheme.HOST))
 
+                        if (
+                            hostKey.isBlank() ||
+                                name.isBlank() ||
+                                hostKey.any { it == '\t' || it == '\r' || it == '\n' } ||
+                                name.any { it == '\t' || it == '\r' || it == '\n' } ||
+                                path.any { it == '\t' || it == '\r' || it == '\n' } ||
+                                value.any { it == '\t' || it == '\r' || it == '\n' }
+                        ) {
+                            continue
+                        }
                         val host = if (hostKey[0] != '.') ".$hostKey" else hostKey
                         cookieList.add(
                             Cookie(
@@ -911,14 +953,88 @@ object DownloadUtil {
             return Result.failure(Throwable(context.getString(R.string.fetch_info_error_msg)))
 
         with(downloadPreferences) {
-            val url =
-                playlistUrl.ifEmpty {
-                    videoInfo.originalUrl
-                        ?: videoInfo.webpageUrl
-                        ?: return Result.failure(
-                            Throwable(context.getString(R.string.fetch_info_error_msg))
+            val isDirectShortVideo = ShortVideoResolver.isDirectVideoInfo(videoInfo)
+            val requiresYtdlpPipeline =
+                isDirectShortVideo &&
+                    (extractAudio ||
+                        videoClips.isNotEmpty() ||
+                        embedMetadata ||
+                        embedThumbnail ||
+                        createThumbnail ||
+                        aria2c ||
+                        splitByChapter)
+
+            if (isDirectShortVideo && !requiresYtdlpPipeline) {
+                if (useDownloadArchive) {
+                    val archiveFile = context.getArchiveFile()
+                    val archiveFileContent = archiveFile.readText()
+                    if (archiveFileContent.contains("${videoInfo.extractor} ${videoInfo.id}")) {
+                        return Result.failure(
+                            YoutubeDLException(
+                                context.getString(R.string.download_archive_error)
+                            )
                         )
+                    }
                 }
+                val fileRes =
+                    ShortVideoResolver.downloadDirect(
+                        context = context,
+                        videoInfo = videoInfo,
+                        taskId = taskId,
+                        preferences = this,
+                        progressCallback = progressCallback,
+                    )
+                val savedFile = fileRes.getOrElse { return Result.failure(it) }
+                if (useDownloadArchive) {
+                    runCatching {
+                        context.getArchiveFile().appendText("${videoInfo.extractor} ${videoInfo.id}\n")
+                    }
+                }
+                return if (sdcard) {
+                    moveFilesToSdcard(
+                            sdcardUri = sdcardUri,
+                            tempPath = context.getSdcardTempDir(videoInfo.id),
+                        )
+                        .map { moved ->
+                            if (privateMode) emptyList()
+                            else insertInfoIntoDownloadHistory(videoInfo, moved)
+                        }
+                } else {
+                    MediaScannerConnection.scanFile(
+                        context,
+                        arrayOf(savedFile.absolutePath),
+                        arrayOf("video/mp4"),
+                        null,
+                    )
+                    if (privateMode) Result.success(emptyList())
+                    else Result.success(insertInfoIntoDownloadHistory(videoInfo, listOf(savedFile.absolutePath)))
+                }
+            }
+
+            val directSelectedUrl =
+                if (requiresYtdlpPipeline) {
+                    ShortVideoResolver.selectFormatForDownload(videoInfo, this)?.url
+                } else {
+                    null
+                }
+            val effectiveVideoInfo =
+                if (requiresYtdlpPipeline) {
+                    videoInfo.copy(
+                        filename = ShortVideoResolver.buildSafeOutputBaseName(videoInfo, this)
+                    )
+                } else {
+                    videoInfo
+                }
+
+            val url =
+                directSelectedUrl
+                    ?: playlistUrl.ifEmpty {
+                        videoInfo.originalUrl
+                            ?: videoInfo.webpageUrl
+                            ?: return Result.failure(
+                                Throwable(context.getString(R.string.fetch_info_error_msg))
+                            )
+                    }
             val request = YoutubeDLRequest(url)
             val pathBuilder = StringBuilder()
             val outputBuilder = StringBuilder()
@@ -929,7 +1045,12 @@ object DownloadUtil {
                         addOption("--no-mtime")
                     }
                     //                addOption("-v")
-                    if (cookies) {
+                    if (requiresYtdlpPipeline) {
+                        addOption("--add-header", "User-Agent:${ShortVideoResolver.MOBILE_USER_AGENT}")
+                        ShortVideoResolver.resolveReferer(videoInfo.extractor)?.let { ref ->
+                            addOption("--add-header", "Referer:$ref")
+                        }
+                    } else if (cookies) {
                         enableCookies(userAgentString)
                     }
                     if (sanitizeFilenames) {
@@ -983,18 +1104,20 @@ object DownloadUtil {
                         addOption("--concurrent-fragments", concurrentFragments)
                     }
 
+                    val ytdlpPrefs =
+                        if (requiresYtdlpPipeline) copy(formatIdString = "") else downloadPreferences
                     if (extractAudio || (videoInfo.vcodec == "none")) {
                         if (privateDirectory) pathBuilder.append(App.privateDownloadDir)
                         else pathBuilder.append(audioDownloadDir)
                         addOptionsForAudioDownloads(
                             id = videoInfo.id,
-                            preferences = downloadPreferences,
+                            preferences = ytdlpPrefs,
                             playlistUrl = playlistUrl,
                         )
                     } else {
                         if (privateDirectory) pathBuilder.append(App.privateDownloadDir)
                         else pathBuilder.append(videoDownloadDir)
-                        addOptionsForVideoDownloads(downloadPreferences)
+                        addOptionsForVideoDownloads(ytdlpPrefs)
                     }
                     if (sponsorBlock) {
                         addOption("--sponsorblock-remove", sponsorBlockCategory)
@@ -1020,7 +1143,7 @@ object DownloadUtil {
                             "*%d-%d".format(locale = Locale.US, it.start, it.end),
                         )
                     }
-                    if (newTitle.isNotEmpty()) {
+                    if (newTitle.isNotEmpty() && !requiresYtdlpPipeline) {
                         addCommands(listOf("--replace-in-metadata", "title", ".+", newTitle))
                     }
                     if (Build.VERSION.SDK_INT > 23 && !sdcard)
@@ -1032,12 +1155,16 @@ object DownloadUtil {
                     }
 
                     val output =
-                        if (splitByChapter) {
-                            OUTPUT_TEMPLATE_SPLIT
-                        } else if (videoClips.isEmpty()) {
-                            outputTemplate
-                        } else {
-                            OUTPUT_TEMPLATE_CLIPS
+                        when {
+                            requiresYtdlpPipeline -> {
+                                val safeBase =
+                                    ShortVideoResolver.buildSafeOutputBaseName(videoInfo, this@with)
+                                        .replace("%", "%%")
+                                "$safeBase$EXTENSION"
+                            }
+                            splitByChapter -> OUTPUT_TEMPLATE_SPLIT
+                            videoClips.isEmpty() -> outputTemplate
+                            else -> OUTPUT_TEMPLATE_CLIPS
                         }
 
                     addOption("-o", outputBuilder.append(output).toString())
@@ -1068,7 +1195,7 @@ object DownloadUtil {
                         th.printStackTrace()
                         onFinishDownloading(
                             preferences = this,
-                            videoInfo = videoInfo,
+                            videoInfo = effectiveVideoInfo,
                             downloadPath = pathBuilder.toString(),
                             sdcardUri = sdcardUri,
                         )
@@ -1076,7 +1203,7 @@ object DownloadUtil {
                 }
             return onFinishDownloading(
                 preferences = this,
-                videoInfo = videoInfo,
+                videoInfo = effectiveVideoInfo,
                 downloadPath = pathBuilder.toString(),
                 sdcardUri = sdcardUri,
             )
@@ -1090,11 +1217,21 @@ object DownloadUtil {
         sdcardUri: String,
     ): Result<List<String>> =
         preferences.run {
-            val fileName =
+            val rawFileName =
                 preferences.newTitle.ifEmpty {
                     videoInfo.filename
                         ?: videoInfo.requestedDownloads?.firstOrNull()?.filename
                         ?: videoInfo.title
+                }
+            val fileName =
+                if (
+                    preferences.newTitle.isEmpty() &&
+                        videoInfo.ext.isNotEmpty() &&
+                        rawFileName.endsWith(".${videoInfo.ext}", ignoreCase = true)
+                ) {
+                    rawFileName.dropLast(videoInfo.ext.length + 1)
+                } else {
+                    rawFileName
                 }
 
             Log.d(TAG, "onFinishDownloading: $fileName")

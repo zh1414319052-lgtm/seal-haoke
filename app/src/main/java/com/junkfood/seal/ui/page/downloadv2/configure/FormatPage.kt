@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.outlined.Close
@@ -92,6 +93,7 @@ import com.junkfood.seal.ui.component.VideoFilterChip
 import com.junkfood.seal.ui.page.download.VideoClipDialog
 import com.junkfood.seal.ui.page.download.VideoSelectionSlider
 import com.junkfood.seal.ui.page.settings.general.DialogCheckBoxItem
+import com.junkfood.seal.ui.theme.LocalDeepSeaPalette
 import com.junkfood.seal.ui.theme.SealTheme
 import com.junkfood.seal.ui.theme.generateLabelColor
 import com.junkfood.seal.util.EXTRACT_AUDIO
@@ -390,6 +392,7 @@ private fun FormatPageImpl(
 
     val selectedAutoCaptions = remember { mutableStateListOf<String>() }
 
+    val palette = LocalDeepSeaPalette.current
     Scaffold(
         modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -427,10 +430,15 @@ private fun FormatPageImpl(
                         )
                     },
                     modifier = Modifier.padding(12.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = palette.accentPrimary,
+                    contentColor = palette.accentOnPrimary,
                     icon = {
                         Icon(
                             imageVector = Icons.Outlined.FileDownload,
-                            contentDescription = null,
+                            contentDescription =
+                                if (isFabExpanded) null
+                                else stringResource(R.string.start_download),
                             modifier = Modifier.size(24.dp),
                         )
                     },
@@ -447,7 +455,7 @@ private fun FormatPageImpl(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             columns = GridCells.Adaptive(150.dp),
-            contentPadding = PaddingValues(8.dp),
+            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 96.dp),
         ) {
             videoInfo.run {
                 item(span = { GridItemSpan(maxLineSpan) }) {

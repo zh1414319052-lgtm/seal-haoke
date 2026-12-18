@@ -341,8 +341,13 @@ private fun InputUrlPageImpl(
                     SuggestionChip(
                         modifier = Modifier.animateItem(),
                         onClick = {
-                            if (addToSavedLinks) onSaveLink(url)
-                            else {
+                            if (addToSavedLinks) {
+                                val cleanLink =
+                                    findURLsFromString(url).firstOrNull() ?: url.trim()
+                                if (cleanLink.isNotEmpty() && !savedLinks.contains(cleanLink)) {
+                                    onSaveLink(cleanLink)
+                                }
+                            } else {
                                 showSavedUrlDialog = true
                             }
                         },

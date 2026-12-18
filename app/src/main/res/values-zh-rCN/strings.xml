@@ -128,7 +128,7 @@
     <string name="permission_issue">存储权限提示</string>
     <string name="permission_issue_desc">无法下载到除 Download/ 及 Documents/ 以外的目录</string>
     <string name="battery_configuration">后台下载设置</string>
-    <string name="battery_configuration_desc">允许本应用在后台运行以在后台进行下载</string>
+    <string name="battery_configuration_desc">允许应用在后台运行以保持下载</string>
     <string name="service_title">海豹视频下载正在进行下载…</string>
     <string name="unknown_error">出现不可预知的错误</string>
     <string name="translate">翻译</string>
@@ -549,4 +549,8 @@
     <string name="haoke_update_action_later">稍后</string>
     <string name="haoke_update_action_ignore">忽略此版本</string>
     <string name="haoke_update_upstream_disabled_desc">为避免与上游原版签名冲突，本浩科优化版已停用上游 GitHub 自动下载覆盖功能。请点击上方按钮从 haoke.org 核验签名版本更新通知。</string>
+    <string name="webview_switch_desktop">切换为桌面版网页</string>
+    <string name="webview_switch_mobile">切换为移动版网页</string>
+    <string name="diag_image_post_title">暂不支持图集/图文</string>
+    <string name="diag_image_post_desc">该链接为图文/图集作品，当前仅支持下载视频。</string>
 </resources>

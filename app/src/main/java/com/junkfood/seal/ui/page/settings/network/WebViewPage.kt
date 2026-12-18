@@ -27,15 +27,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.accompanist.web.AccompanistWebChromeClient
 import com.google.accompanist.web.AccompanistWebViewClient
 import com.google.accompanist.web.WebView
 import com.google.accompanist.web.rememberWebViewState
+import com.junkfood.seal.R
 import com.junkfood.seal.ui.theme.LocalDeepSeaPalette
 import com.junkfood.seal.util.PreferenceUtil.updateString
 import com.junkfood.seal.util.USER_AGENT_STRING
-import com.junkfood.seal.util.connectWithDelimiter
+import java.util.Locale
 
 private const val TAG = "WebViewPage"
 
@@ -55,16 +57,16 @@ data class Cookie(
     ) : this(domain = url.toDomain(), name = name, value = value)
 
     fun toNetscapeCookieString(): String {
-        return connectWithDelimiter(
-            domain,
-            includeSubdomains.toString().uppercase(),
-            path,
-            secure.toString().uppercase(),
-            expiry.toString(),
-            name,
-            value,
-            delimiter = "\u0009",
-        )
+        return listOf(
+                domain,
+                includeSubdomains.toString().uppercase(Locale.ROOT),
+                path,
+                secure.toString().uppercase(Locale.ROOT),
+                expiry.toString(),
+                name,
+                value,
+            )
+            .joinToString("\t")
     }
 }
 
@@ -110,13 +112,19 @@ fun WebViewPage(cookiesViewModel: CookiesViewModel, onDismissRequest: () -> Unit
         containerColor = palette.bgCanvas,
         topBar = {
             TopAppBar(
-                title = { Text(webViewState.pageTitle.orEmpty(), maxLines = 1) },
+                title = {
+                    Text(
+                        webViewState.pageTitle.orEmpty(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.surfaceTrack),
                 navigationIcon = {
                     IconButton(onClick = { onDismissRequest() }) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
-                            stringResource(id = androidx.appcompat.R.string.abc_action_mode_done),
+                            contentDescription = stringResource(R.string.close),
                         )
                     }
                 },
@@ -139,7 +147,11 @@ fun WebViewPage(cookiesViewModel: CookiesViewModel, onDismissRequest: () -> Unit
                             imageVector =
                                 if (desktopMode) Icons.Outlined.Computer
                                 else Icons.Outlined.PhoneAndroid,
-                            contentDescription = "Desktop view",
+                            contentDescription =
+                                stringResource(
+                                    if (desktopMode) R.string.webview_switch_mobile
+                                    else R.string.webview_switch_desktop
+                                ),
                             tint = if (desktopMode) palette.accentPrimary else palette.textPrimary,
                         )
                     }

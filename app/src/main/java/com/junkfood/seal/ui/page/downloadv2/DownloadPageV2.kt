@@ -371,9 +371,22 @@ fun DownloadPageV2(
 
     LaunchedEffect(sheetValue) {
         if (sheetValue == DownloadDialogViewModel.SheetValue.Expanded) {
+            preferences = DownloadUtil.DownloadPreferences.createFromPreferences()
             showDialog = true
-        } else {
-            launch { sheetState.hide() }.invokeOnCompletion { showDialog = false }
+            if (sheetState.currentValue == androidx.compose.material3.SheetValue.Hidden) {
+                runCatching { sheetState.show() }
+            }
+        } else if (showDialog) {
+            try {
+                sheetState.hide()
+            } finally {
+                if (
+                    dialogViewModel.sheetValueFlow.value ==
+                        DownloadDialogViewModel.SheetValue.Hidden
+                ) {
+                    showDialog = false
+                }
+            }
         }
     }
 

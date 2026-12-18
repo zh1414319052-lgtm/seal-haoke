@@ -7,8 +7,10 @@ import com.junkfood.seal.download.DownloaderV2
 import com.junkfood.seal.download.Task
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.PlaylistResult
+import com.junkfood.seal.util.ShortVideoResolver
 import com.junkfood.seal.util.VideoInfo
 import com.yausername.youtubedl_android.YoutubeDL
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -125,6 +127,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                     )
                     .onSuccess { info ->
                         withContext(Dispatchers.Main) {
+                            if (mSheetValueFlow.value != SheetValue.Expanded) return@withContext
                             when (info) {
                                 is PlaylistResult -> {
                                     mSelectionStateFlow.update {
@@ -142,7 +145,13 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                         }
                     }
                     .onFailure { th ->
-                        mSheetStateFlow.update { SheetState.Error(action = action, throwable = th) }
+                        if (th is CancellationException || th is YoutubeDL.CanceledException) {
+                            return@onFailure
+                        }
+                        withContext(Dispatchers.Main) {
+                            if (mSheetValueFlow.value != SheetValue.Expanded) return@withContext
+                            mSheetStateFlow.update { SheetState.Error(action = action, throwable = th) }
+                        }
                     }
             }
         mSheetStateFlow.update { SheetState.Loading(taskKey = taskKey, job = job) }
@@ -160,6 +169,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                     )
                     .onSuccess { info ->
                         withContext(Dispatchers.Main) {
+                            if (mSheetValueFlow.value != SheetValue.Expanded) return@withContext
                             mSelectionStateFlow.update {
                                 SelectionState.FormatSelection(info = info)
                             }
@@ -167,7 +177,11 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                         }
                     }
                     .onFailure { th ->
+                        if (th is CancellationException || th is YoutubeDL.CanceledException) {
+                            return@onFailure
+                        }
                         withContext(Dispatchers.Main) {
+                            if (mSheetValueFlow.value != SheetValue.Expanded) return@withContext
                             mSheetStateFlow.update { SheetState.Error(action, throwable = th) }
                         }
                     }
@@ -222,11 +236,10 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
     private fun cancel(): Boolean {
         return when (val state = sheetState) {
             is SheetState.Loading -> {
-                val res = YoutubeDL.destroyProcessById(id = state.taskKey)
-                if (res) {
-                    state.job.cancel()
-                }
-                return res
+                YoutubeDL.destroyProcessById(id = state.taskKey)
+                ShortVideoResolver.cancel(state.taskKey)
+                state.job.cancel()
+                true
             }
             else -> false
         }

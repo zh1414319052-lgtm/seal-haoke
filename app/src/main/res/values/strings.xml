@@ -544,6 +544,10 @@
     <string name="haoke_update_action_later">Later</string>
     <string name="haoke_update_action_ignore">Ignore this version</string>
     <string name="haoke_update_upstream_disabled_desc">To prevent signature conflicts, upstream GitHub self-updates are disabled in this Haoke edition. Use the button above to check signed notifications from haoke.org.</string>
+    <string name="webview_switch_desktop">Switch to desktop view</string>
+    <string name="webview_switch_mobile">Switch to mobile view</string>
+    <string name="diag_image_post_title">Image posts are not supported</string>
+    <string name="diag_image_post_desc">This link appears to be a photo/image carousel. Only video links are supported right now.</string>
     <plurals name="item_count">
         <item quantity="one">%d item</item>
         <item quantity="other">%d items</item>

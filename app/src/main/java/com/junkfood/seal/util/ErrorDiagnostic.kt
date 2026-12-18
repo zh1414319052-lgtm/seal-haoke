@@ -32,6 +32,12 @@ object ErrorDiagnostic {
         val lower = raw.lowercase()
 
         return when {
+            lower.contains("image_post_unsupported") ->
+                ErrorDiagnosis(
+                    titleRes = R.string.diag_image_post_title,
+                    suggestionRes = R.string.diag_image_post_desc,
+                )
+
             lower.contains("no space left") ||
                 lower.contains("enospc") ||
                 lower.contains("low_storage") ||
@@ -68,6 +74,8 @@ object ErrorDiagnostic {
             lower.contains("fresh cookies") ||
                 lower.contains("cookies are needed") ||
                 lower.contains("ttwid") ||
+                lower.contains("captcha") ||
+                raw.contains("人机验证") ||
                 lower.contains("sign in to confirm") ||
                 lower.contains("not a bot") ||
                 lower.contains("use --cookies") ||
