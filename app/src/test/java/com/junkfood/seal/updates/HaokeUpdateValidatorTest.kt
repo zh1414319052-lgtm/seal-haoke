@@ -22,7 +22,7 @@ import java.security.SecureRandom
 class HaokeUpdateValidatorTest {
 
     private val testKeyId = "test-ed25519-key-1"
-    private val testSoftwareId = HaokeUpdateController.SOFTWARE_ID.ifBlank { "seal-test-fixture-id" }
+    private val testSoftwareId = HaokeUpdateController.SOFTWARE_ID
     private val testCert = HaokeUpdateController.STABLE_CERTIFICATE_SHA256
     private val otherCert = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     private val testApkHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -164,8 +164,31 @@ class HaokeUpdateValidatorTest {
     fun compiledPinnedIdentityConstantsAreWellFormed() {
         val decodedKey = Base64.decode(HaokeUpdateController.PINNED_PUBLIC_KEY_BASE64)
         assertEquals(32, decodedKey.size)
-        assertTrue(HaokeUpdateController.SOFTWARE_ID != "pending-website-registration")
+        assertEquals("17b11b1a2edf635b", HaokeUpdateController.SOFTWARE_ID)
         assertTrue(Regex("^[a-f0-9]{64}$").matches(HaokeUpdateController.STABLE_CERTIFICATE_SHA256))
+    }
+
+    @Test
+    fun automaticAndManualChecksOnlyOfferNewerStableVersions() = runBlocking {
+        val kp = generateKeyPair()
+        val installed = stableIdentity.copy(versionCode = 200_000_222L)
+        for (version in listOf(200_000_212L, installed.versionCode, 200_000_232L)) {
+            val env = signEnvelope(kp, publishedPayloadJson(versionCode = version))
+            val service = HaokeUpdateService(
+                identity = installed,
+                verifier = newVerifier(kp),
+                store = MemoryStore(),
+                fetch = { env },
+                clockMs = { noonUtcMs }
+            )
+            val expected = if (version > installed.versionCode) {
+                HaokeUpdateCheckStatus.AVAILABLE
+            } else {
+                HaokeUpdateCheckStatus.CURRENT
+            }
+            assertEquals(expected, service.check(manual = false).status)
+            assertEquals(expected, service.check(manual = true).status)
+        }
     }
 
     @Test

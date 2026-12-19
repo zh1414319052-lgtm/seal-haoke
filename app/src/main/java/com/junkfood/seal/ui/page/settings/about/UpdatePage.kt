@@ -3,7 +3,8 @@ package com.junkfood.seal.ui.page.settings.about
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,7 +20,9 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
@@ -37,9 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.component.BackButton
-import com.junkfood.seal.ui.component.PreferenceInfo
 import com.junkfood.seal.ui.component.PreferenceItem
 import com.junkfood.seal.ui.theme.LocalDeepSeaPalette
+import com.junkfood.seal.updates.HaokeUpdateCheckStatus
 import com.junkfood.seal.updates.HaokeUpdateController
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -54,6 +57,10 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     val palette = LocalDeepSeaPalette.current
     val isChecking by HaokeUpdateController.isCheckingFlow.collectAsStateWithLifecycle()
+
+    val lastCheck by HaokeUpdateController.lastCheck.collectAsStateWithLifecycle()
+    val supported = lastCheck?.status != HaokeUpdateCheckStatus.UNSUPPORTED &&
+        HaokeUpdateController.SOFTWARE_ID.isNotBlank()
 
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -82,29 +89,61 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
                     ),
             ) {
                 item {
-                    PreferenceItem(
-                        title = stringResource(id = R.string.haoke_update_check),
-                        description = stringResource(id = R.string.haoke_update_check_desc),
-                        icon = Icons.Outlined.SystemUpdate,
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        color = palette.surfaceCard,
                     ) {
-                        HaokeUpdateController.checkManually(context)
-                    }
-                }
-                item {
-                    Row(
-                        horizontalArrangement = Arrangement.End,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        ProgressIndicatorButton(
-                            modifier =
-                                Modifier.padding(horizontal = 24.dp)
-                                    .padding(top = 6.dp, bottom = 12.dp),
-                            text = stringResource(id = R.string.haoke_update_check),
-                            icon = Icons.Outlined.SystemUpdate,
-                            isLoading = isChecking,
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            if (!isChecking) {
-                                HaokeUpdateController.checkManually(context)
+                            Text(
+                                text = stringResource(
+                                    if (supported) R.string.haoke_update_auto_enabled
+                                    else R.string.haoke_update_unsupported
+                                ),
+                                color = palette.textPrimary,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            if (supported) {
+                                Text(
+                                    text = stringResource(R.string.haoke_update_auto_desc),
+                                    color = palette.textSecondary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                lastCheck?.let { check ->
+                                    val statusText = when (check.status) {
+                                        HaokeUpdateCheckStatus.CURRENT -> R.string.haoke_update_current
+                                        HaokeUpdateCheckStatus.AVAILABLE -> R.string.haoke_update_new
+                                        HaokeUpdateCheckStatus.INCOMPATIBLE -> R.string.haoke_update_incompatible
+                                        HaokeUpdateCheckStatus.INVALID -> R.string.haoke_update_invalid
+                                        else -> R.string.haoke_update_unavailable
+                                    }
+                                    val time = android.text.format.DateFormat.getTimeFormat(context)
+                                        .format(java.util.Date(check.checkedAt))
+                                    Text(
+                                        text = stringResource(
+                                            if (check.automatic) R.string.haoke_update_last_auto
+                                            else R.string.haoke_update_last_manual,
+                                            time,
+                                            stringResource(statusText),
+                                        ),
+                                        color = palette.accentPrimary,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                                ProgressIndicatorButton(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    text = stringResource(
+                                        if (isChecking) R.string.haoke_update_checking
+                                        else R.string.haoke_update_check
+                                    ),
+                                    icon = Icons.Outlined.SystemUpdate,
+                                    isLoading = isChecking,
+                                ) {
+                                    if (!isChecking) HaokeUpdateController.checkManually(context)
+                                }
                             }
                         }
                     }
@@ -125,9 +164,11 @@ fun UpdatePage(onNavigateBack: () -> Unit) {
                     )
                 }
                 item {
-                    PreferenceInfo(
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                        text = stringResource(id = R.string.haoke_update_upstream_disabled_desc),
+                    Text(
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                        text = stringResource(R.string.haoke_update_upstream_disabled_desc),
+                        color = palette.textSecondary,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
             }
@@ -146,6 +187,7 @@ fun ProgressIndicatorButton(
     FilledTonalButton(
         modifier = modifier,
         onClick = onClick,
+        enabled = !isLoading,
         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
     ) {
         if (isLoading)

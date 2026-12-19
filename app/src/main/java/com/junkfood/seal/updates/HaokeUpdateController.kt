@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -73,7 +74,7 @@ import org.bouncycastle.util.encoders.Base64
 object HaokeUpdateController {
 
     // Populated strictly from a verified haoke.org catalog record (never a fake placeholder).
-    const val SOFTWARE_ID = ""
+    const val SOFTWARE_ID = "17b11b1a2edf635b"
     const val STABLE_APPLICATION_ID = "com.junkfood.seal.haoke"
     const val QA_APPLICATION_ID = "com.junkfood.seal.haoke.debug"
     const val STABLE_CERTIFICATE_SHA256 =
@@ -102,6 +103,23 @@ object HaokeUpdateController {
 
     private val _isChecking = MutableStateFlow(false)
     val isCheckingFlow: StateFlow<Boolean> = _isChecking.asStateFlow()
+
+    internal data class CheckSummary(
+        val automatic: Boolean,
+        val status: HaokeUpdateCheckStatus,
+        val checkedAt: Long,
+    )
+
+    private val _lastCheck = MutableStateFlow<CheckSummary?>(null)
+    internal val lastCheck = _lastCheck.asStateFlow()
+
+    private fun recordCheck(automatic: Boolean, status: HaokeUpdateCheckStatus) {
+        val source = if (automatic) "automatic" else "manual"
+        Log.i("HaokeUpdate", "$source: " + status.name)
+        // Resuming within the debounce window must not erase a completed check.
+        if (status == HaokeUpdateCheckStatus.SKIPPED || status == HaokeUpdateCheckStatus.CANCELLED) return
+        _lastCheck.value = CheckSummary(automatic, status, System.currentTimeMillis())
+    }
 
     @Volatile private var cachedService: HaokeUpdateService? = null
     @Volatile private var foregroundEligible: Boolean = false
@@ -139,6 +157,7 @@ object HaokeUpdateController {
         }
         val service = getOrCreateService(appContext)
         if (service == null) {
+            recordCheck(automatic = false, status = HaokeUpdateCheckStatus.UNSUPPORTED)
             showToast(appContext, R.string.haoke_update_unsupported, Toast.LENGTH_LONG)
             return
         }
@@ -147,6 +166,7 @@ object HaokeUpdateController {
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { service.check(manual = true) }
+                recordCheck(automatic = false, status = result.status)
                 when (result.status) {
                     HaokeUpdateCheckStatus.AVAILABLE -> {
                         val shown =
@@ -210,8 +230,13 @@ object HaokeUpdateController {
                     return@launch
                 }
                 if (_pendingPrompt.value != null) return@launch
-                val service = getOrCreateService(appContext) ?: return@launch
+                val service = getOrCreateService(appContext)
+                if (service == null) {
+                    recordCheck(automatic = true, status = HaokeUpdateCheckStatus.UNSUPPORTED)
+                    return@launch
+                }
                 val result = withContext(Dispatchers.IO) { service.check(manual = false) }
+                recordCheck(automatic = true, status = result.status)
                 if (generation != foregroundGeneration || !foregroundEligible || !appResumed) {
                     return@launch
                 }

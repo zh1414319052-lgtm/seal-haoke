@@ -548,7 +548,12 @@
     <string name="haoke_update_action_view">前往查看</string>
     <string name="haoke_update_action_later">稍后</string>
     <string name="haoke_update_action_ignore">忽略此版本</string>
-    <string name="haoke_update_upstream_disabled_desc">为避免与上游原版签名冲突，本浩科优化版已停用上游 GitHub 自动下载覆盖功能。请点击上方按钮从 haoke.org 核验签名版本更新通知。</string>
+    <string name="haoke_update_auto_enabled">已开启自动检查</string>
+    <string name="haoke_update_auto_desc">进入下载队列首页时，海豹会检查浩科版更新。有兼容的新版本时会提醒你，由你决定是否下载安装。</string>
+    <string name="haoke_update_new">发现新版本</string>
+    <string name="haoke_update_last_auto">%1$s 自动检查 · %2$s</string>
+    <string name="haoke_update_last_manual">%1$s 手动检查 · %2$s</string>
+    <string name="haoke_update_upstream_disabled_desc">更新来自 haoke.org，海豹会先验证签名。原版 Seal 使用不同签名，无法直接覆盖安装浩科版。</string>
     <string name="webview_switch_desktop">切换为桌面版网页</string>
     <string name="webview_switch_mobile">切换为移动版网页</string>
     <string name="diag_image_post_title">暂不支持图集/图文</string>

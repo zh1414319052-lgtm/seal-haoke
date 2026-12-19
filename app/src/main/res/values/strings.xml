@@ -543,7 +543,12 @@
     <string name="haoke_update_action_view">Open release page</string>
     <string name="haoke_update_action_later">Later</string>
     <string name="haoke_update_action_ignore">Ignore this version</string>
-    <string name="haoke_update_upstream_disabled_desc">To prevent signature conflicts, upstream GitHub self-updates are disabled in this Haoke edition. Use the button above to check signed notifications from haoke.org.</string>
+    <string name="haoke_update_auto_enabled">Automatic checks are on</string>
+    <string name="haoke_update_auto_desc">Seal checks for updates when you return to the download queue. If a compatible release is available, you decide whether to download and install it.</string>
+    <string name="haoke_update_new">Update available</string>
+    <string name="haoke_update_last_auto">%1$s automatic check · %2$s</string>
+    <string name="haoke_update_last_manual">%1$s manual check · %2$s</string>
+    <string name="haoke_update_upstream_disabled_desc">Seal verifies signed updates from haoke.org. The original Seal app uses a different signature and cannot update this edition.</string>
     <string name="webview_switch_desktop">Switch to desktop view</string>
     <string name="webview_switch_mobile">Switch to mobile view</string>
     <string name="diag_image_post_title">Image posts are not supported</string>

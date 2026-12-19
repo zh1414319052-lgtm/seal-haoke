@@ -6,15 +6,16 @@
 
 ## 当前版本与产物信息 / Release Info
 
-- **版本号 / Version**：`2.0.0-alpha.5-haoke.7`（`arm64-v8a` `versionCode: 200000212`）
+- **版本号 / Version**：`2.0.0-alpha.5-haoke.8`（`arm64-v8a` `versionCode: 200000222`）
 - **应用包名 / Application ID**：`com.junkfood.seal.haoke`（独立包名与独立签名，`FileProvider` 隔离为 `com.junkfood.seal.haoke.provider`，可与官方原版 `com.junkfood.seal` 安全共存）
 - **系统与架构 / Requirements**：Android 7.0+（`minSdk 24`，`targetSdk 35`），`arm64-v8a`
-- **正式安装包 / APK**：`海豹视频下载_v2.0.0-alpha.5-haoke.7_arm64-v8a.apk`
-  - **大小 / Size**：`66,572,230` bytes（`63.49 MB`）
-  - **SHA-256**：`7c1afff6a9de8b1f4e79af813385b4b76150b00487d8ef9f3f0131a5b926909b`
+- **正式安装包 / APK**：`海豹视频下载_v2.0.0-alpha.5-haoke.8_arm64-v8a.apk`
+  - **大小 / Size**：`66,506,495` bytes（`63.43 MiB`）
+  - **SHA-256**：`c64a7bf1ac7f242e0dcf3804bd25624802a0a36d73f016776535bfe2e85713ff`
   - **签名 / Signature**：APK Signature Scheme v2 + v3，`RSA-4096`（`CN=Haoke Tools, OU=Seal, O=Haoke, C=CN`）
   - **证书 SHA-256**：`19b7b7792e7cdeacf738d02299a7fe3174a7a80f18ae66c4f6d77549fe5a93e0`
 - **开源协议 / License**：GNU General Public License v3.0（详见 [LICENSE](LICENSE)）
+- **本版源码 / Source** [v2.0.0-alpha.5-haoke.8](https://github.com/zh1414319052-lgtm/seal-haoke/tree/v2.0.0-alpha.5-haoke.8) · [源码 ZIP](https://github.com/zh1414319052-lgtm/seal-haoke/archive/refs/tags/v2.0.0-alpha.5-haoke.8.zip)
 - **统一公开入口 / Download & Info**：[海豹视频下载 - 浩科工具站](https://www.haoke.org/software/17b11b1a2edf635b)
 
 ## 相对上游的主要改动（2026-12-19）
@@ -49,12 +50,19 @@
    - 修复大体积 YouTube 视频下载时 UI 假死 4 大根因：`DownloadDialog` / `ActionSheet` / `QuickDownloadActivity` 改为 `key(sessionKey)` 独立会话 `SheetState`、`withTimeoutOrNull(350L) { sheetState.hide() }` + `try/finally` 及直接 `onDismissRequest`（并兜底 `Action.HideSheet` 在 `StateFlow` 抑制重发时立即关闭弹窗），消除跨会话复用挂起产生的全屏透明幽灵窗口；`PreferenceUtil.encodeTaskListBackup` 写入前剥离 `videoInfo = null` 并在文件超 `512 KB` 时调用 `kv.trim()`，彻底消除 `MMKV` 膨胀至 `8.23 MB` 导致的频繁 `fsync`（实测压降至约 `9.5 KB`），恢复任务无 `videoInfo` 时自动转为 `FetchInfo`；`DownloaderV2` 增加 UI（`250ms` / 1% 最小 `150ms`）与通知（`1000ms`）进度节流并改用非进度签名去重与移除 `Log.d` 循环；`NotificationUtil` 改用 `FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE`，消除 `NotificationManager: Shedding notify` 限流风暴；`DownloadUtil.downloadVideo` 补充 `--socket-timeout 20`、`--retries 10`、`--fragment-retries 10`。
    - 修复队列 3 项体验缺陷：`Task.DownloadState.queueDisplayRank()` 与 `compareQueueEntries()` 将活跃任务置前（按创建时间升序），已结束任务（已完成/已取消/发生错误）同桶按创建时间倒序排列，使新下完视频直接置顶不再沉底；新增 `sortedTasks: List<Task>` 键控与自动滚顶；`SubHeader` 新增 `otherCount`（复用 `R.plurals.item_count`），不再将未解析/失败纯 URL 误计为「音频」；`Task.DownloadState.Error` 新增持久化 `errorMessage` 与 `effectiveThrowable()`，`ActionSheet` 强杀重启后仍完整显示诊断提示卡片。
    - 扩展 `ShortVideoResolver.kt` 支持百度好看视频（`haokan.baidu.com`、`haokan.hao123.com`、`sv.baidu.com`）免 Cookie 公开 JSON 接口解析（`clarityUrl` 按 `rank` 升序、`vodVideoHW` `height$$width`、`videoSize` MB、`videoBps` kbps、`playurl` 回退与 `errno!=0` 拒析）。
+10. **浩科更新提醒（`haoke.8`）**
+    - 进入下载队列首页后，海豹会在前台检查浩科稳定通道，绑定的软件 ID 为 `17b11b1a2edf635b`。只有签名校验通过、新版兼容且版本号更高时才会提示。点击「前往查看」打开版本页，由用户确认下载安装。
+    - 「设置 → 关于 → 自动更新」显示最近一次检查的时间、方式和结果。也可以点击「检查浩科版更新」立即检查。
+    - `haoke.7` 未绑定软件 ID。首次升级请手动覆盖安装 `haoke.8`，无需卸载旧版。
 
 ## 验证状态与已知限制 / Verification & Known Limits
 
-- **单元测试 / Unit Tests**：`AUTO TESTED` — `:app:testGenericDebugUnitTest` **31/31 PASS**（`ExampleUnitTest: 2`、`HaokeUpdateValidatorTest: 7`、`LanguageSettingsTest: 4`、`ShortVideoResolverTest: 18`，0 失败、0 跳过，`app` 模块 0 条非弃用 Kotlin 告警）。
-- **构建与 Lint**：`AUTO TESTED` — `:app:assembleGenericRelease -PnoSplits`（含 R8 压缩、资源裁剪与 `:app:lintVitalGenericRelease`）通过（`2m 40s`）；`zipalign` 与 `apksigner verify`（v2/v3，RSA-4096）通过；100 条 `application-label*`（8 `zh*` = `海豹视频下载`，92 非 `zh` = `Seal`）与 3 条桌面快捷方式词条全零错误；881 个 ZIP 条目（`classes.dex 7,040,092` 字节，10 个 `arm64-v8a` `.so`）零敏感泄漏。
-- **物理真机实测 / Physical Device**：`DEVICE TESTED` — 一加 `PKG110`（Android 17 / SDK 37，`arm64-v8a`，`1080×2376` @ `480dpi`，`zh-CN`，内置 `yt-dlp 2026.12.17.232812`）：
+- **单元测试** 运行 `:app:testGenericDebugUnitTest`，32 项全部通过，含 8 项更新检查测试、18 项短视频与队列测试、4 项语言测试和 2 项基础测试。
+- **构建与签名** `:app:assembleGenericRelease -PnoSplits`、`:app:lintVitalGenericRelease`、`zipalign` 和 `apksigner verify` 均通过。使用原有正式证书，权限列表与 `haoke.7` 相同。
+- **真机验证** 在一加 PKG110（Android 17，arm64-v8a）上从 `haoke.7` 覆盖安装。自动和手动检查均通过，一分钟内重复返回首页跳过请求，之后恢复自动检查。设备安装包与上列 SHA-256 一致。测试时线上没有更高版本，新版本提示、稍后提醒和忽略版本通过单元测试验证。
+
+### 以前版本的测试记录 / Earlier versions
+
   - **修复前后对比（`haoke.7`）**：`MainActivity` 窗口数从 `2`（全屏透明幽灵窗吞触摸）降至始终 **`1`**（弹窗/操作菜单 `5×` 开关 + 输入取消 `3×` + 配置取消 `5×` + 下载中滑动切 Tab 均 `1` 窗）；`MMKV actualSize` 从 **`8,231,799` B（`8.23 MB`）** 降至 **`9,526` B（`9.3 KB`）**；`NotificationManager: Shedding notify` 从 **`9.06/s` 限流风暴**降至 **`0`**；`dumpsys gfxinfo` 抖动帧从 **`5.86%`（`289/4929`）** 降至 **`1.78%`（`82/4612`）**，最终包稳态 **`1.46%`（`90/6169`）**；冷启动 `TotalTime: 240 ms`（`am force-stop` 重启 `256 ms`），全程 `CRASH_ANR_COUNT=0`；`Axv548mzBF` 强杀重启后仍完整显示「暂不支持微信视频号直连下载」诊断卡片。
   - **热门短视频平台实测汇总（`haoke.7` 16 平台真机实测 + 3 平台本机只读探测）**：
     - **实下载并验魔数通过（3）**：百度好看视频（`1s` 解析 4 档清晰度，`360P 标清` `44,707,793` B `ftypisom`）、YouTube Shorts `i1RqviLDKLU`（`26,540,967` B `1a 45 df a3` WebM）、快手 `3xaz5gcx2mny6ha`（`6.9s` 2 档，`1,454,714` B `ftypisom`）。
@@ -64,7 +72,6 @@
     - **本机只读探测不可用（3）**：皮皮虾（`cell_comments: []`）、微视（`HTTP 404`）、西瓜短链（`HTTP 500`）。
   - **已知边界**：压测快速切页/弹窗竞态中偶发 1 次悬浮底栏消失，重启后恢复；`Download/Seal/` 仍仅构建 `arm64-v8a` 单架构包。
   - **历史回归基线（`haoke.5`–`haoke.6`）**：抖音 `1080P`（`92,292,968` B）、小红书 `720P 无水印`（`8,167,349` B）、内置 FFmpeg 离线提取 MP3（`165,595` B）、B 站 Cookie `.m4a`（`1,814,821` B）、抽屉/设置/关于页已移除赞助与 Telegram 入口。
-- **更新通道绑定 / Update Channel Binding**：浩科工具站尚无 Seal 既有目录条目，本包 `HaokeUpdateController.SOFTWARE_ID` 保持空串以安全关闭（未写入占位符）；待官网创建条目并完成通道 `register` 后，需将真实 `softwareId` 编译进下一版正式包方可接收线上更新弹窗。
 
 ## English Summary
 
@@ -72,7 +79,7 @@
 - **Engine & Stability**: Upgraded `youtubedl-android` to `0.18.1` (QuickJS, 16 KB page alignment, `pstree`), hardened `ACTION_VIEW` and custom-command argument handling, and fixed cold-start share intents, error notification strings, mobile-network enforcement, MMKV debounce, and off-main-thread file-size computation.
 - **13 Feature Additions**: Prefer original audio & language tags, plain-language error diagnostics with one-tap settings jump, batch queue controls, Netscape `cookies.txt` import/export, offline MP3/M4A extraction via bundled FFmpeg, configurable concurrency (`1/2/3/5`), opt-in clipboard auto-read & `.txt` batch import, FAT32/exFAT filename sanitization, missing-history cleanup & re-download, pre-download free-space check & launcher shortcuts, JS runtime policy & opt-in EJS remote components, preserve upload timestamp, and temp/APK cache stats & cleanup.
 - **Deep-Sea Matte Dark UI & Adaptive Icon**: Redesigned dark studio theme with zero M3 surface-tint lilac wash, `#0B1117` launch window background, floating split bottom dock, refreshed task/history/settings cards & dialogs, and a matching multi-density Android Adaptive Icon (`design/` holds the workbench spec, tokens, and motion spec).
-- **Signed Update Client (v1)**: Ed25519-pinned, rollback-checked update notification client (`com.junkfood.seal.updates`) with incompatible upstream GitHub APK self-updates disabled. No new permissions, background services, or telemetry.
+- **Signed Update Client (v1)**: Starting with `haoke.8`, the home screen checks the stable channel for `17b11b1a2edf635b` in the foreground. Manual checks are available in Settings → About. Install over `haoke.7` manually to enable these checks. Ed25519-pinned, rollback-checked update notification client (`com.junkfood.seal.updates`) with incompatible upstream GitHub APK self-updates disabled. No new permissions, background services, or telemetry.
 - **Physical-Device Fixes (`haoke.4`)**: Fixed `App.onCreate` cold-start crash (`applicationScope` init ordering & lazy `templateListStateFlow`), hid floating dock during `FormatPage`/`PlaylistSelectionPage`, restored top-bar padding on scrollable screens, darkened and aligned `PreferencesHintCard`, fixed status-bar icon contrast above modal sheets, refined empty-state wrap, added desktop/mobile toggle in built-in cookie `WebViewPage` (defaulting to desktop for `douyin.com`), and updated `ErrorDiagnostic` for `fresh cookies` / `ttwid`.
 - **Direct Douyin & Kuaishou Public Video Resolver (`haoke.5`)**: Added pure-Kotlin `ShortVideoResolver.kt` (no new dependencies; public share-page parsing design inspired by `wujunwei928/parse-video`, MIT License, Copyright (c) 2022 wujunwei928) supporting cookie-less Douyin (`1080P`/`720P` watermark-free) and Kuaishou (`H.264`/`H.265` with backup CDN & expiry re-resolve) public videos, falling back to `yt-dlp` for post-processing options. Fixed `OUTPUT_TEMPLATE_DEFAULT` deprecation warnings, 7-column Netscape cookie serialization & Chromium expiry conversion, sheet hide/show race, `FormatPage` FAB styling & `96dp` bottom clearance, `FormatItem.containsAudio` typo, clean URL bookmarking, WebView title ellipsis & localized labels, single-line battery hint, Kuaishou bitrate units, and Douyin two-column format labels.
 - **Sponsor/Telegram Removal & Xiaohongshu Resolver (`haoke.6`)**: Removed Sponsor and Telegram channel entries from the navigation drawer, settings hint card, and About screen (along with `Route.DONATE`) while keeping GPL-3.0 attribution, credits, README, releases, Matrix, and SponsorBlock. Extended `ShortVideoResolver.kt` to support cookie-less Xiaohongshu/RedNote public videos (`xhslink.com`, `xhslink.cn`, `xiaohongshu.com`, `rednote.com`) with HTTP-to-HTTPS upgrade, string-aware JS `undefined` sanitization, mobile/desktop payload support, `h265` watermark-free priority, `h264` fallback, and Range-probed `originVideoKey` original quality (`yt-dlp` Unlicense reference). Added plain-language diagnostics for invalid/missing Xiaohongshu `xsec_token` and unsupported WeChat Channels (`weixin.qq.com/sph/...`).
@@ -84,4 +91,4 @@
 ./gradlew :app:assembleGenericRelease -PnoSplits
 ```
 
-完整构建依赖与上游说明请参阅 [README.md](README.md)。
+构建需要 JDK 21 和 Android SDK 35。产物位于 `app/build/outputs/apk/generic/release/`。自行构建请使用自己的证书签名。完整构建依赖与上游说明请参阅 [README.md](README.md)。
