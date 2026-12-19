@@ -70,7 +70,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,6 +107,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.junkfood.seal.R
 import com.junkfood.seal.download.DownloaderV2
 import com.junkfood.seal.download.Task
+import com.junkfood.seal.download.compareQueueEntries
 import com.junkfood.seal.download.Task.DownloadState.Canceled
 import com.junkfood.seal.download.Task.DownloadState.Completed
 import com.junkfood.seal.download.Task.DownloadState.Error
@@ -154,6 +157,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.compose.koinInject
 
 private const val TAG = "DownloadPageV2"
@@ -367,40 +371,67 @@ fun DownloadPageV2(
     val selectionState = dialogViewModel.selectionStateFlow.collectAsStateWithLifecycle().value
 
     var showDialog by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var dialogSessionKey by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(sheetValue) {
         if (sheetValue == DownloadDialogViewModel.SheetValue.Expanded) {
             preferences = DownloadUtil.DownloadPreferences.createFromPreferences()
-            showDialog = true
-            if (sheetState.currentValue == androidx.compose.material3.SheetValue.Hidden) {
-                runCatching { sheetState.show() }
+            if (!showDialog) {
+                dialogSessionKey++
+                showDialog = true
             }
-        } else if (showDialog) {
-            try {
-                sheetState.hide()
-            } finally {
-                if (
+        }
+    }
+
+    LaunchedEffect(sheetValue, showDialog) {
+        if (showDialog && sheetValue == DownloadDialogViewModel.SheetValue.Hidden) {
+            delay(450L)
+            if (
+                showDialog &&
                     dialogViewModel.sheetValueFlow.value ==
                         DownloadDialogViewModel.SheetValue.Hidden
-                ) {
-                    showDialog = false
-                }
+            ) {
+                showDialog = false
             }
         }
     }
 
     if (showDialog) {
-
-        DownloadDialog(
-            state = state,
-            sheetState = sheetState,
-            config = Config(),
-            preferences = preferences,
-            onPreferencesUpdate = { preferences = it },
-            onDiagnosticAction = handleDiagnosticAction,
-            onActionPost = { dialogViewModel.postAction(it) },
-        )
+        key(dialogSessionKey) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            LaunchedEffect(sheetValue) {
+                if (sheetValue == DownloadDialogViewModel.SheetValue.Hidden) {
+                    try {
+                        withTimeoutOrNull(350L) { sheetState.hide() }
+                    } finally {
+                        if (
+                            dialogViewModel.sheetValueFlow.value ==
+                                DownloadDialogViewModel.SheetValue.Hidden
+                        ) {
+                            showDialog = false
+                        }
+                    }
+                }
+            }
+            DownloadDialog(
+                state = state,
+                sheetState = sheetState,
+                config = Config(),
+                preferences = preferences,
+                onPreferencesUpdate = { preferences = it },
+                onDiagnosticAction = handleDiagnosticAction,
+                onDismissRequest = {
+                    dialogViewModel.postAction(Action.HideSheet)
+                    showDialog = false
+                },
+                onActionPost = { action ->
+                    dialogViewModel.postAction(action)
+                    if (action == Action.HideSheet) {
+                        showDialog = false
+                    }
+                },
+            )
+        }
     }
     when (selectionState) {
         is DownloadDialogViewModel.SelectionState.FormatSelection ->
@@ -450,35 +481,32 @@ fun DownloadPageImplV2(
     onActionPost: (Task, UiAction) -> Unit,
 ) {
     var activeFilter by remember { mutableStateOf(Filter.All) }
-    val sortedEntries by
+    val sortedTasks by
         remember(activeFilter, taskDownloadStateMap) {
             derivedStateOf {
                 taskDownloadStateMap.entries
                     .filter { activeFilter.predict(it.toPair()) }
-                    .map { it.toPair() }
-                    .sortedBy { (_, state) -> state.downloadState }
+                    .sortedWith { a, b -> compareQueueEntries(a.toPair(), b.toPair()) }
+                    .map { it.key }
             }
         }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     var selectedTask by remember { mutableStateOf<Task?>(null) }
+    var actionSheetKey by remember { mutableIntStateOf(0) }
     var showQueueMenu by remember { mutableStateOf(false) }
     var showClearAllDialog by remember { mutableStateOf(false) }
     val view = LocalView.current
 
     fun showActionSheet(task: Task) {
         view.slightHapticFeedback()
-        scope.launch {
-            selectedTask = task
-            delay(50)
-            sheetState.show()
-        }
+        actionSheetKey++
+        selectedTask = task
     }
 
     LaunchedEffect(selectedTask, taskDownloadStateMap.size) {
-        if (!taskDownloadStateMap.contains(selectedTask)) {
+        if (selectedTask != null && !taskDownloadStateMap.contains(selectedTask)) {
             selectedTask = null
         }
     }
@@ -497,6 +525,14 @@ fun DownloadPageImplV2(
         },
     ) { windowInsetsPadding ->
         val lazyListState = rememberLazyGridState()
+        var lastTaskCount by remember { mutableIntStateOf(taskDownloadStateMap.size) }
+        LaunchedEffect(taskDownloadStateMap.size) {
+            val currentCount = taskDownloadStateMap.size
+            if (currentCount > lastTaskCount && activeFilter != Filter.Finished) {
+                lazyListState.animateScrollToItem(0)
+            }
+            lastTaskCount = currentCount
+        }
         val canCollapseHeader = windowWidthSizeClass == WindowWidthSizeClass.Compact
         val spacerHeight =
             with(LocalDensity.current) {
@@ -595,18 +631,30 @@ fun DownloadPageImplV2(
                         ),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    if (sortedEntries.isNotEmpty()) {
+                    if (sortedTasks.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            val videoCount =
-                                remember(sortedEntries) {
-                                    sortedEntries.count {
-                                        !it.second.viewState.videoFormats.isNullOrEmpty()
+                            val counts by
+                                remember(sortedTasks, taskDownloadStateMap) {
+                                    derivedStateOf {
+                                        var video = 0
+                                        var audio = 0
+                                        var other = 0
+                                        sortedTasks.forEach { task ->
+                                            val vs = taskDownloadStateMap[task]?.viewState
+                                            when {
+                                                !vs?.videoFormats.isNullOrEmpty() -> video++
+                                                !vs?.audioOnlyFormats.isNullOrEmpty() -> audio++
+                                                else -> other++
+                                            }
+                                        }
+                                        Triple(video, audio, other)
                                     }
                                 }
                             SubHeader(
                                 modifier = Modifier,
-                                videoCount = videoCount,
-                                audioCount = sortedEntries.size - videoCount,
+                                videoCount = counts.first,
+                                audioCount = counts.second,
+                                otherCount = counts.third,
                                 isGridView = isGridView,
                                 onToggleView = { isGridView = !isGridView },
                                 onShowMenu = { showQueueMenu = true },
@@ -698,10 +746,11 @@ fun DownloadPageImplV2(
 
                     if (isGridView) {
                         items(
-                            items = sortedEntries,
-                            key = { (task, _) -> task.id },
+                            items = sortedTasks,
+                            key = { task -> task.id },
                             contentType = { "video_card" },
-                        ) { (task, state) ->
+                        ) { task ->
+                            val state = taskDownloadStateMap[task] ?: return@items
                             with(state.viewState) {
                                 VideoCardV2(
                                     modifier = Modifier.padding(bottom = 14.dp),
@@ -727,11 +776,12 @@ fun DownloadPageImplV2(
                         }
                     } else {
                         items(
-                            items = sortedEntries,
-                            key = { (task, _) -> task.id },
+                            items = sortedTasks,
+                            key = { task -> task.id },
                             contentType = { "video_list_item" },
                             span = { GridItemSpan(maxLineSpan) },
-                        ) { (task, state) ->
+                        ) { task ->
+                            val state = taskDownloadStateMap[task] ?: return@items
                             VideoListItem(
                                 modifier = Modifier.padding(bottom = 16.dp),
                                 viewState = state.viewState,
@@ -748,7 +798,7 @@ fun DownloadPageImplV2(
                 }
             }
         }
-        if (sortedEntries.isEmpty()) {
+        if (sortedTasks.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize()) {
                 DownloadQueuePlaceholder(
                     modifier =
@@ -757,26 +807,41 @@ fun DownloadPageImplV2(
             }
         }
     }
-    if (selectedTask != null) {
-        val task = selectedTask!!
-        val (downloadState, _, viewState) = taskDownloadStateMap[task] ?: return
-        SealModalBottomSheet(
-            sheetState = sheetState,
-            contentPadding = PaddingValues(),
-            onDismissRequest = {
-                scope.launch { sheetState.hide() }.invokeOnCompletion { selectedTask = null }
-            },
-        ) {
-            SheetContent(
-                task = task,
-                downloadState = downloadState,
-                viewState = viewState,
-                onDismissRequest = {
-                    scope.launch { sheetState.hide() }.invokeOnCompletion { selectedTask = null }
-                },
-                onDiagnosticAction = onDiagnosticAction,
-                onActionPost = onActionPost,
-            )
+    val activeTask = selectedTask
+    val activeState = activeTask?.let { taskDownloadStateMap[it] }
+    if (activeTask != null && activeState != null) {
+        key(actionSheetKey) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+            var isDismissing by remember { mutableStateOf(false) }
+            val dismissSheet: () -> Unit = {
+                if (!isDismissing) {
+                    isDismissing = true
+                    scope.launch {
+                        try {
+                            withTimeoutOrNull(350L) { sheetState.hide() }
+                        } finally {
+                            if (selectedTask == activeTask) {
+                                selectedTask = null
+                            }
+                        }
+                    }
+                }
+            }
+            SealModalBottomSheet(
+                sheetState = sheetState,
+                contentPadding = PaddingValues(),
+                onDismissRequest = { selectedTask = null },
+            ) {
+                val currentState = taskDownloadStateMap[activeTask] ?: activeState
+                SheetContent(
+                    task = activeTask,
+                    downloadState = currentState.downloadState,
+                    viewState = currentState.viewState,
+                    onDismissRequest = dismissSheet,
+                    onDiagnosticAction = onDiagnosticAction,
+                    onActionPost = onActionPost,
+                )
+            }
         }
     }
     if (showClearAllDialog) {
@@ -942,6 +1007,7 @@ fun SubHeader(
         },
     videoCount: Int = 0,
     audioCount: Int = 0,
+    otherCount: Int = 0,
     isGridView: Boolean = true,
     onToggleView: () -> Unit,
     onShowMenu: () -> Unit,
@@ -950,12 +1016,18 @@ fun SubHeader(
     val text = buildString {
         if (videoCount > 0) {
             append(pluralStringResource(R.plurals.video_count, videoCount).format(videoCount))
-            if (audioCount > 0) {
+            if (audioCount > 0 || otherCount > 0) {
                 append(", ")
             }
         }
         if (audioCount > 0) {
             append(pluralStringResource(R.plurals.audio_count, audioCount).format(audioCount))
+            if (otherCount > 0) {
+                append(", ")
+            }
+        }
+        if (otherCount > 0) {
+            append(pluralStringResource(R.plurals.item_count, otherCount).format(otherCount))
         }
     }
 

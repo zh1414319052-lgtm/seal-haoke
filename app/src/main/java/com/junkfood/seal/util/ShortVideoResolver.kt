@@ -42,7 +42,7 @@ import okhttp3.Request
 import okhttp3.Response
 
 /**
- * 抖音 / 快手 / 小红书公开分享页原生解析与直连流式下载模块。
+ * 抖音 / 快手 / 小红书 / 百度好看视频公开页面与接口原生解析及直连流式下载模块。
  *
  * 解析思路参考开源项目 wujunwei928/parse-video（https://github.com/wujunwei928/parse-video），
  * 原项目采用 MIT License，Copyright (c) 2022 wujunwei928（与 GPL-3.0 兼容）；
@@ -50,7 +50,7 @@ import okhttp3.Response
  * 此处均已独立改写为纯 Kotlin 实现。
  *
  * 合规约束：仅通过标准 HTTP GET 读取公开分享页内嵌 JSON
- * （window._ROUTER_DATA / window.INIT_STATE / window.__INITIAL_STATE__），
+ * （window._ROUTER_DATA / window.INIT_STATE / window.__INITIAL_STATE__）或好看视频公开 JSON 接口，
  * 不伪造反爬签名，不绕过验证码、人机校验、登录墙或 DRM；遇图集、受保护或校验失效链接直接返回明确错误。
  */
 object ShortVideoResolver {
@@ -58,6 +58,7 @@ object ShortVideoResolver {
     const val EXTRACTOR_DOUYIN = "douyin_direct"
     const val EXTRACTOR_KUAISHOU = "kuaishou_direct"
     const val EXTRACTOR_XIAOHONGSHU = "xiaohongshu_direct"
+    const val EXTRACTOR_HAOKAN = "haokan_direct"
     const val KUAISHOU_REFERER = "https://www.kuaishou.com/"
 
     const val ERROR_IMAGE_POST_PREFIX = "IMAGE_POST_UNSUPPORTED"
@@ -122,6 +123,13 @@ object ShortVideoResolver {
             "m.rednote.com",
         )
 
+    private val HAOKAN_HOSTS =
+        setOf(
+            "haokan.baidu.com",
+            "haokan.hao123.com",
+            "sv.baidu.com",
+        )
+
     private val ROUTER_DATA_REGEX =
         Regex("""window\._ROUTER_DATA\s*=\s*(\{.*?\})\s*</script>""", setOf(RegexOption.DOT_MATCHES_ALL))
     private val INIT_STATE_REGEX =
@@ -140,6 +148,8 @@ object ShortVideoResolver {
     private val KUAISHOU_ID_PATH_REGEX = Regex("""/(?:short-video|fw/photo|fw/long-video)/([0-9A-Za-z_-]{6,32})""")
     private val XHS_NOTE_ID_REGEX = Regex("""/(?:explore|discovery/item)/([0-9a-fA-F]{16,32})""")
     private val XHS_ORIGIN_KEY_REGEX = Regex("""^[A-Za-z0-9._/-]{6,256}$""")
+    private val HAOKAN_VID_REGEX = Regex("""^\d{6,30}$""")
+    private val HAOKAN_PATH_VID_REGEX = Regex("""/v/(\d{6,30})""")
     private val DIGITS_ID_REGEX = Regex("""^\d{10,25}$""")
     private val CONTENT_RANGE_TOTAL_REGEX = Regex("""bytes\s+\d+-\d+/(\d+)""", RegexOption.IGNORE_CASE)
     private val RATIO_PARAM_REGEX = Regex("""([?&]ratio=)[^&]+""")
@@ -148,6 +158,7 @@ object ShortVideoResolver {
         DOUYIN,
         KUAISHOU,
         XIAOHONGSHU,
+        HAOKAN,
     }
 
     class ShortVideoException(
@@ -210,10 +221,18 @@ object ShortVideoResolver {
         val sizeBytes: Long,
     )
 
+    private data class HaokanFormatEntry(
+        val format: Format,
+        val rank: Int,
+        val maxDim: Int,
+        val sizeBytes: Long,
+    )
+
     fun isDirectVideoInfo(info: VideoInfo): Boolean =
         info.extractor == EXTRACTOR_DOUYIN ||
             info.extractor == EXTRACTOR_KUAISHOU ||
-            info.extractor == EXTRACTOR_XIAOHONGSHU
+            info.extractor == EXTRACTOR_XIAOHONGSHU ||
+            info.extractor == EXTRACTOR_HAOKAN
 
     fun supportsUrl(rawUrl: String): Boolean = detectPlatform(rawUrl) != null
 
@@ -236,8 +255,27 @@ object ShortVideoResolver {
             host in DOUYIN_HOSTS -> Platform.DOUYIN
             host in KUAISHOU_HOSTS -> Platform.KUAISHOU
             host in XIAOHONGSHU_HOSTS -> Platform.XIAOHONGSHU
+            host in HAOKAN_HOSTS -> Platform.HAOKAN
             else -> null
         }
+    }
+
+    internal fun extractHaokanVid(rawUrl: String): String? {
+        val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return null
+        val query = uri.rawQuery.orEmpty()
+        if (query.isNotEmpty()) {
+            for (pair in query.split('&')) {
+                val idx = pair.indexOf('=')
+                if (idx <= 0) continue
+                val key = pair.substring(0, idx)
+                val value = pair.substring(idx + 1)
+                if (key == "vid" && HAOKAN_VID_REGEX.matches(value)) {
+                    return value
+                }
+            }
+        }
+        val path = uri.path.orEmpty()
+        return HAOKAN_PATH_VID_REGEX.find(path)?.groupValues?.getOrNull(1)
     }
 
     internal fun extractXiaohongshuNoteId(rawUrl: String): String? {
@@ -339,6 +377,7 @@ object ShortVideoResolver {
                 Platform.DOUYIN -> resolveDouyin(rawUrl.trim(), preferences, taskKey)
                 Platform.KUAISHOU -> resolveKuaishou(rawUrl.trim(), preferences, taskKey)
                 Platform.XIAOHONGSHU -> resolveXiaohongshu(rawUrl.trim(), preferences, taskKey)
+                Platform.HAOKAN -> resolveHaokan(rawUrl.trim(), preferences, taskKey)
             }
         }
     }
@@ -1466,6 +1505,257 @@ object ShortVideoResolver {
             backupMap = backupMap,
             originVideoUrl = originVideoUrl,
             durationSec = resolvedDurationSec,
+        )
+    }
+
+    private fun resolveHaokan(
+        rawUrl: String,
+        preferences: DownloadPreferences,
+        taskKey: String?,
+    ): VideoInfo {
+        val noRedirectClient = buildClient(preferences, followRedirects = false)
+        val normalizedUrl = upgradeToHttps(rawUrl)
+        val vid =
+            extractHaokanVid(normalizedUrl)
+                ?: followShortLinkForHaokanVid(noRedirectClient, normalizedUrl, taskKey)
+        val apiUrl = "https://haokan.baidu.com/v?_format=json&vid=$vid"
+        val req =
+            Request.Builder()
+                .url(validateHttpUrl(apiUrl))
+                .header("User-Agent", MOBILE_USER_AGENT)
+                .header("Accept", "application/json, text/plain, */*")
+                .header("Accept-Language", "zh-CN,zh;q=0.9")
+                .get()
+                .build()
+        val call = noRedirectClient.newCall(req)
+        registerCall(taskKey, call)
+        val bodyText =
+            try {
+                call.execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw ShortVideoException(
+                            "haokan HTTP ${resp.code}",
+                            allowYtdlpFallback = true,
+                        )
+                    }
+                    resp.body?.string().orEmpty()
+                }
+            } catch (e: IOException) {
+                if (call.isCanceled()) throw YoutubeDL.CanceledException()
+                throw e
+            } finally {
+                unregisterCall(taskKey, call)
+            }
+
+        val parsed = parseHaokanResponse(bodyText, rawUrl, vid)
+        val sortedFormats = parsed.formats.orEmpty()
+        val bestFormat = selectPreferredFormat(sortedFormats, preferences.videoResolution)
+        return parsed.copy(
+            requestedFormats = listOf(bestFormat),
+            vcodec = bestFormat.vcodec,
+            acodec = bestFormat.acodec,
+            width = bestFormat.width,
+            height = bestFormat.height,
+            fileSize = bestFormat.fileSize,
+            tbr = bestFormat.tbr,
+        )
+    }
+
+    private fun followShortLinkForHaokanVid(
+        noRedirectClient: OkHttpClient,
+        startUrl: String,
+        taskKey: String?,
+    ): String {
+        var current = upgradeToHttps(startUrl)
+        repeat(4) {
+            val httpUrl = validateHttpUrl(current)
+            val req =
+                Request.Builder()
+                    .url(httpUrl)
+                    .header("User-Agent", MOBILE_USER_AGENT)
+                    .header("Accept-Language", "zh-CN,zh;q=0.9")
+                    .get()
+                    .build()
+            val call = noRedirectClient.newCall(req)
+            registerCall(taskKey, call)
+            val location =
+                try {
+                    call.execute().use { resp ->
+                        if (resp.isRedirect) {
+                            val rawLoc = resp.header("Location") ?: return@use null
+                            httpUrl.resolve(rawLoc)?.toString()
+                        } else {
+                            null
+                        }
+                    }
+                } finally {
+                    unregisterCall(taskKey, call)
+                }
+                    ?: throw ShortVideoException(
+                        "haokan vid not found",
+                        allowYtdlpFallback = true,
+                    )
+            extractHaokanVid(location)?.let { return it }
+            current = upgradeToHttps(location)
+        }
+        throw ShortVideoException("haokan vid not found", allowYtdlpFallback = true)
+    }
+
+    internal fun parseHaokanResponse(
+        jsonText: String,
+        originalUrl: String,
+        fallbackVid: String,
+    ): VideoInfo {
+        val root = json.parseToJsonElement(jsonText.trim()).jsonObject
+        val errno = root.int("errno") ?: -1
+        if (errno != 0) {
+            val errMsg = root.string("error")?.takeIf { it.isNotBlank() } ?: "errno=$errno"
+            throw ShortVideoException(
+                "video unavailable: 好看视频不可用 ($errMsg)",
+                allowYtdlpFallback = false,
+            )
+        }
+        val cur =
+            root.obj("data")?.obj("apiData")?.obj("curVideoMeta")
+                ?: throw ShortVideoException(
+                    "haokan curVideoMeta missing",
+                    allowYtdlpFallback = true,
+                )
+
+        val videoId = cur.string("id")?.takeIf { it.isNotBlank() } ?: fallbackVid
+        val title = cur.string("title")?.trim()?.takeIf { it.isNotEmpty() } ?: "好看视频_$videoId"
+        val uploader =
+            cur.obj("mth")?.string("author_name")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: cur.string("source_name")?.trim().orEmpty()
+        val durationSec = cur.double("duration")?.takeIf { it > 0.0 } ?: 0.0
+        val publishTime = cur.long("publish_time")?.takeIf { it > 0L }
+        val epoch = publishTime?.toInt()
+        val uploadDate = publishTime?.let { formatUploadDate(it * 1000L) }
+        val thumbnail = cur.string("poster")?.takeIf { isValidHttpUrlString(it) }?.let { upgradeToHttps(it) }
+
+        val entries = mutableListOf<HaokanFormatEntry>()
+        val seenPaths = mutableSetOf<String>()
+
+        cur.arr("clarityUrl")?.forEachIndexed { idx, el ->
+            val obj = el as? JsonObject ?: return@forEachIndexed
+            val rawUrl = obj.string("url")?.takeIf { isValidHttpUrlString(it) } ?: return@forEachIndexed
+            val url = upgradeToHttps(rawUrl)
+            val dedupPath =
+                runCatching {
+                    val u = URI(url)
+                    "${u.host}${u.path}"
+                }.getOrDefault(url)
+            if (dedupPath in seenPaths) return@forEachIndexed
+            seenPaths.add(dedupPath)
+
+            val hwParts = obj.string("vodVideoHW")?.split("$$").orEmpty()
+            val height = hwParts.getOrNull(0)?.toIntOrNull()?.takeIf { it > 0 } ?: 0
+            val width = hwParts.getOrNull(1)?.toIntOrNull()?.takeIf { it > 0 } ?: 0
+            val shortSide = if (width > 0 && height > 0) minOf(width, height) else maxOf(width, height)
+            val keyName = obj.string("key")?.trim()?.takeIf { it.isNotEmpty() } ?: "q$idx"
+            val titleLabel = obj.string("title")?.trim().orEmpty()
+            val label =
+                buildString {
+                    if (shortSide > 0) append("${shortSide}P")
+                    if (titleLabel.isNotEmpty()) {
+                        if (isNotEmpty()) append(' ')
+                        append(titleLabel)
+                    }
+                    if (isEmpty()) append(keyName)
+                }
+            val sizeBytes =
+                obj.double("videoSize")?.takeIf { it > 0.0 }?.let { (it * 1024.0 * 1024.0).toLong() }
+                    ?: -1L
+            val tbr =
+                obj.double("videoBps")?.takeIf { it > 0.0 }
+                    ?: if (sizeBytes > 0L && durationSec > 0.0) {
+                        sizeBytes * 8.0 / durationSec / 1000.0
+                    } else {
+                        null
+                    }
+            val rank = obj.int("rank") ?: idx
+
+            entries.add(
+                HaokanFormatEntry(
+                    format =
+                        Format(
+                            formatId = "hk-$keyName",
+                            format = label,
+                            ext = "mp4",
+                            vcodec = "avc1",
+                            acodec = "mp4a.40.2",
+                            url = url,
+                            width = width.takeIf { it > 0 }?.toDouble(),
+                            height = height.takeIf { it > 0 }?.toDouble(),
+                            fileSize = sizeBytes.takeIf { it > 0L }?.toDouble(),
+                            tbr = tbr,
+                        ),
+                    rank = rank,
+                    maxDim = maxOf(width, height),
+                    sizeBytes = sizeBytes,
+                )
+            )
+        }
+
+        if (entries.isEmpty()) {
+            val fallbackUrl =
+                cur.string("playurl")?.takeIf { isValidHttpUrlString(it) }?.let { upgradeToHttps(it) }
+            if (fallbackUrl != null) {
+                entries.add(
+                    HaokanFormatEntry(
+                        format =
+                            Format(
+                                formatId = "hk-playurl",
+                                format = "默认画质",
+                                ext = "mp4",
+                                vcodec = "avc1",
+                                acodec = "mp4a.40.2",
+                                url = fallbackUrl,
+                            ),
+                        rank = 0,
+                        maxDim = 0,
+                        sizeBytes = -1L,
+                    )
+                )
+            }
+        }
+
+        if (entries.isEmpty()) {
+            throw ShortVideoException("haokan no playable format", allowYtdlpFallback = true)
+        }
+
+        // 按 rank 升序排列，FormatPage 倒序展示时蓝光 1080P 排在最前。
+        val sortedFormats =
+            entries
+                .sortedWith(
+                    compareBy<HaokanFormatEntry> { it.rank }
+                        .thenBy { it.maxDim }
+                        .thenBy { it.sizeBytes }
+                )
+                .map { it.format }
+        val best = sortedFormats.last()
+
+        return VideoInfo(
+            id = videoId,
+            title = title,
+            formats = sortedFormats,
+            requestedFormats = listOf(best),
+            thumbnail = thumbnail,
+            uploader = uploader,
+            duration = durationSec.takeIf { it > 0.0 },
+            webpageUrl = "https://haokan.baidu.com/v?vid=$videoId",
+            originalUrl = originalUrl,
+            extractor = EXTRACTOR_HAOKAN,
+            extractorKey = "Haokan",
+            uploadDate = uploadDate,
+            epoch = epoch,
+            ext = "mp4",
+            vcodec = best.vcodec,
+            acodec = best.acodec,
+            width = best.width,
+            height = best.height,
+            fileSize = best.fileSize,
+            tbr = best.tbr,
         )
     }
 

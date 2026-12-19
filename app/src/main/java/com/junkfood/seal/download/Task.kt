@@ -97,7 +97,15 @@ data class Task(
         data class Error(
             @Transient val throwable: Throwable = Throwable(),
             override val action: RestartableAction,
-        ) : DownloadState, Restartable
+            val errorMessage: String? = null,
+        ) : DownloadState, Restartable {
+            fun effectiveThrowable(): Throwable =
+                when {
+                    !throwable.message.isNullOrBlank() -> throwable
+                    !errorMessage.isNullOrBlank() -> IllegalStateException(errorMessage)
+                    else -> throwable
+                }
+        }
 
         @Serializable data class Completed(val filePath: String?) : DownloadState
 
@@ -116,6 +124,17 @@ data class Task(
                     ReadyWithInfo -> 1
                     is Running -> 0
                 }
+
+        fun queueDisplayRank(): Int =
+            when (this) {
+                is Running -> 0
+                ReadyWithInfo -> 1
+                is FetchingInfo -> 2
+                Idle -> 3
+                is Completed,
+                is Canceled,
+                is Error -> 4
+            }
     }
 
     @Serializable
@@ -165,4 +184,20 @@ data class Task(
     companion object {
         private const val PROGRESS_INDETERMINATE = -1f
     }
+}
+
+internal fun compareQueueEntries(
+    a: Pair<Task, Task.State>,
+    b: Pair<Task, Task.State>,
+): Int {
+    val rankA = a.second.downloadState.queueDisplayRank()
+    val rankB = b.second.downloadState.queueDisplayRank()
+    if (rankA != rankB) return rankA.compareTo(rankB)
+    val timeCmp =
+        if (rankA >= 4) {
+            b.first.timeCreated.compareTo(a.first.timeCreated)
+        } else {
+            a.first.timeCreated.compareTo(b.first.timeCreated)
+        }
+    return if (timeCmp != 0) timeCmp else a.first.id.compareTo(b.first.id)
 }

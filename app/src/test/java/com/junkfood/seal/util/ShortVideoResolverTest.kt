@@ -1,7 +1,11 @@
 package com.junkfood.seal.util
 
 import com.junkfood.seal.R
+import com.junkfood.seal.download.Task
+import com.junkfood.seal.download.compareQueueEntries
 import com.junkfood.seal.ui.page.settings.network.Cookie
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -558,5 +562,171 @@ class ShortVideoResolverTest {
                 RuntimeException("ERROR: Unsupported URL: https://weixin.qq.com/sph/Axv548mzBF")
             )
         assertEquals(R.string.diag_wechat_sph_title, sphDiag?.titleRes)
+    }
+
+    @Test
+    fun detectPlatform_andExtractVid_handleHaokanUrls() {
+        assertEquals(
+            ShortVideoResolver.Platform.HAOKAN,
+            ShortVideoResolver.detectPlatform("https://haokan.baidu.com/v?vid=2343611976476416006"),
+        )
+        assertEquals(
+            ShortVideoResolver.Platform.HAOKAN,
+            ShortVideoResolver.detectPlatform("http://haokan.hao123.com/v?pd=wisenatural&vid=15887900289693254929"),
+        )
+        assertEquals(
+            ShortVideoResolver.Platform.HAOKAN,
+            ShortVideoResolver.detectPlatform("https://sv.baidu.com/videoui/page/videoland?vid=2343611976476416006"),
+        )
+        assertEquals(
+            "2343611976476416006",
+            ShortVideoResolver.extractHaokanVid("https://haokan.baidu.com/v?pd=share&vid=2343611976476416006"),
+        )
+        assertEquals(
+            "15887900289693254929",
+            ShortVideoResolver.extractHaokanVid("https://haokan.baidu.com/v/15887900289693254929"),
+        )
+        assertNull(ShortVideoResolver.detectPlatform("https://h5.pipix.com/s/OI2PNF-T0Mc"))
+    }
+
+    @Test
+    fun parseHaokanResponse_parsesClarityFallbackAndRejectsErrno() {
+        val sampleJson =
+            """
+            {
+              "errno": 0,
+              "data": {
+                "apiData": {
+                  "curVideoMeta": {
+                    "id": "2343611976476416006",
+                    "title": "好看视频多清晰度测试",
+                    "duration": 587,
+                    "publish_time": 1795615512,
+                    "poster": "http://f7.baidu.com/cover.jpg",
+                    "mth": { "author_name": "测试创作者" },
+                    "clarityUrl": [
+                      {
+                        "key": "1080p", "rank": 3, "title": "蓝光",
+                        "url": "http://vd2.bdstatic.com/1080p.mp4",
+                        "videoBps": 2557, "vodVideoHW": "1080$$1920", "videoSize": 183.3
+                      },
+                      {
+                        "key": "sd", "rank": 0, "title": "标清",
+                        "url": "https://vd2.bdstatic.com/sd.mp4",
+                        "videoBps": 592, "vodVideoHW": "360$$640", "videoSize": 42.4
+                      },
+                      {
+                        "key": "sc", "rank": 2, "title": "超清",
+                        "url": "https://vd2.bdstatic.com/sc.mp4",
+                        "videoBps": 1254, "vodVideoHW": "720$$1280", "videoSize": 89.9
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        val info =
+            ShortVideoResolver.parseHaokanResponse(
+                jsonText = sampleJson,
+                originalUrl = "https://haokan.baidu.com/v?vid=2343611976476416006",
+                fallbackVid = "2343611976476416006",
+            )
+        assertEquals(ShortVideoResolver.EXTRACTOR_HAOKAN, info.extractor)
+        assertEquals("测试创作者", info.uploader)
+        assertEquals("https://f7.baidu.com/cover.jpg", info.thumbnail)
+        assertNotNull(info.uploadDate)
+        val formats = info.formats.orEmpty()
+        assertEquals(3, formats.size)
+        // 按 rank 升序：标清 -> 超清 -> 蓝光（FormatPage 倒序置顶蓝光 1080P）
+        assertEquals("hk-sd", formats.first().formatId)
+        assertEquals("hk-1080p", formats.last().formatId)
+        assertEquals("1080P 蓝光", formats.last().format)
+        assertEquals(1920.0, formats.last().width ?: 0.0, 0.01)
+        assertEquals(1080.0, formats.last().height ?: 0.0, 0.01)
+        assertEquals(2557.0, formats.last().tbr ?: 0.0, 0.01)
+        assertTrue((formats.last().fileSize ?: 0.0) > 180.0 * 1024.0 * 1024.0)
+        assertTrue(formats.last().url.orEmpty().startsWith("https://"))
+
+        val fallbackJson =
+            """
+            {
+              "errno": 0,
+              "data": {
+                "apiData": {
+                  "curVideoMeta": {
+                    "id": "999",
+                    "title": "playurl回退",
+                    "playurl": "http://vd2.bdstatic.com/fallback.mp4",
+                    "clarityUrl": []
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        val fallbackInfo =
+            ShortVideoResolver.parseHaokanResponse(fallbackJson, "https://haokan.baidu.com/v?vid=999", "999")
+        assertEquals("https://vd2.bdstatic.com/fallback.mp4", fallbackInfo.formats?.single()?.url)
+
+        val errJson = """{"errno": 1001, "error": "not found"}"""
+        try {
+            ShortVideoResolver.parseHaokanResponse(errJson, "https://haokan.baidu.com/v?vid=0", "0")
+            throw AssertionError("Expected ShortVideoException for errno!=0")
+        } catch (e: ShortVideoResolver.ShortVideoException) {
+            assertFalse(e.allowYtdlpFallback)
+            assertTrue(e.message.orEmpty().contains("not found"))
+        }
+    }
+
+    @Test
+    fun taskError_persistsErrorMessageAcrossSerialization() {
+        val serializer = Json { ignoreUnknownKeys = true }
+        val rawMsg = "ERROR: Unsupported URL: https://weixin.qq.com/sph/Axv548mzBF"
+        val original: Task.DownloadState =
+            Task.DownloadState.Error(
+                throwable = RuntimeException(rawMsg),
+                action = Task.RestartableAction.FetchInfo,
+                errorMessage = rawMsg,
+            )
+        val encoded = serializer.encodeToString(original)
+        val decoded = serializer.decodeFromString<Task.DownloadState>(encoded) as Task.DownloadState.Error
+        assertNull(decoded.throwable.message)
+        assertEquals(rawMsg, decoded.errorMessage)
+        assertEquals(rawMsg, decoded.effectiveThrowable().message)
+        assertEquals(
+            R.string.diag_wechat_sph_title,
+            ErrorDiagnostic.diagnose(decoded.effectiveThrowable())?.titleRes,
+        )
+    }
+
+    @Test
+    fun compareQueueEntries_ordersActiveAscAndTerminalNewestFirst() {
+        val prefs = DownloadUtil.DownloadPreferences.EMPTY
+        val t1 = Task(url = "https://example.com/1", preferences = prefs)
+        Thread.sleep(5)
+        val t2 = Task(url = "https://example.com/2", preferences = prefs)
+        Thread.sleep(5)
+        val t3 = Task(url = "https://example.com/3", preferences = prefs)
+        Thread.sleep(5)
+        val t4 = Task(url = "https://example.com/4", preferences = prefs)
+
+        val entries =
+            listOf(
+                t1 to Task.State(Task.DownloadState.Error(action = Task.RestartableAction.FetchInfo), null, Task.ViewState()),
+                t2 to Task.State(Task.DownloadState.Completed("/a.mp4"), null, Task.ViewState()),
+                t3 to Task.State(Task.DownloadState.Running(taskId = t3.id), null, Task.ViewState()),
+                t4 to Task.State(Task.DownloadState.Completed("/b.mp4"), null, Task.ViewState()),
+            )
+        val sortedIds = entries.sortedWith { a, b -> compareQueueEntries(a, b) }.map { it.first.url }
+        // 运行中(t3)最前；已结束桶内按 timeCreated 倒序：t4(新完成) -> t2(旧完成) -> t1(更旧失败)
+        assertEquals(
+            listOf(
+                "https://example.com/3",
+                "https://example.com/4",
+                "https://example.com/2",
+                "https://example.com/1",
+            ),
+            sortedIds,
+        )
     }
 }

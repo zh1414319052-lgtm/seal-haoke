@@ -199,6 +199,7 @@ fun DownloadDialog(
     state: DownloadDialogViewModel.SheetState = InputUrl,
     onDiagnosticAction: ((DiagnosticAction) -> Unit)? = null,
     onActionPost: (Action) -> Unit = {},
+    onDismissRequest: () -> Unit = { onActionPost(Action.HideSheet) },
 ) {
     var showVideoPresetDialog by remember { mutableStateOf(false) }
     var showAudioPresetDialog by remember { mutableStateOf(false) }
@@ -206,7 +207,7 @@ fun DownloadDialog(
     SealModalBottomSheet(
         sheetState = sheetState,
         contentPadding = PaddingValues(),
-        onDismissRequest = { onActionPost(Action.HideSheet) },
+        onDismissRequest = onDismissRequest,
     ) {
         DownloadDialogContent(
             modifier = modifier,

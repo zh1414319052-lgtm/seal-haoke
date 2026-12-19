@@ -464,10 +464,20 @@ object PreferenceUtil {
         }
     }
 
-    fun encodeTaskListBackup(map: Map<Task, Task.State>) =
-        runCatching { json.encodeToString<Map<Task, Task.State>>(map) }
-            .onSuccess { kv.encode(TASK_LIST, it) }
+    fun encodeTaskListBackup(map: Map<Task, Task.State>) {
+        val stripped =
+            map.mapValues { (_, state) ->
+                if (state.videoInfo != null) state.copy(videoInfo = null) else state
+            }
+        runCatching { json.encodeToString<Map<Task, Task.State>>(stripped) }
+            .onSuccess {
+                kv.encode(TASK_LIST, it)
+                if (kv.totalSize() > 512L * 1024L) {
+                    kv.trim()
+                }
+            }
             .onFailure { it.printStackTrace() }
+    }
 
     fun decodeTaskListBackup(): Map<Task, Task.State> =
         runCatching {

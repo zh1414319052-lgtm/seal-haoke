@@ -272,7 +272,7 @@ fun SheetContent(
         if (downloadState is Error) {
             item(key = "diagnostic_hint") {
                 DiagnosticHintCard(
-                    throwable = downloadState.throwable,
+                    throwable = downloadState.effectiveThrowable(),
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                     onActionClick =
                         onDiagnosticAction?.let { handler ->
@@ -354,7 +354,7 @@ fun LazyListScope.ActionButtons(
             }
             item(key = "ErrorReportButton") {
                 ErrorReportButton(modifier = Modifier.animateItem()) {
-                    onActionPost(task, UiAction.CopyErrorReport(downloadState.throwable))
+                    onActionPost(task, UiAction.CopyErrorReport(downloadState.effectiveThrowable()))
                 }
             }
         }

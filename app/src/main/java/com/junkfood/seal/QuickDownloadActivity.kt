@@ -17,6 +17,8 @@ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSiz
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,7 +38,7 @@ import com.junkfood.seal.util.DiagnosticAction
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.matchUrlFromSharedText
 import com.junkfood.seal.util.wrapContextWithAppLocale
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.androidx.viewmodel.ext.android.getViewModel
 
 private const val TAG = "QuickDownloadActivity"
@@ -117,63 +119,104 @@ class QuickDownloadActivity : ComponentActivity() {
 
                     val state = viewModel.sheetStateFlow.collectAsStateWithLifecycle().value
 
-                    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
                     val selectionState =
                         viewModel.selectionStateFlow.collectAsStateWithLifecycle().value
 
                     var showDialog by remember { mutableStateOf(false) }
+                    var hasShownDialog by remember { mutableStateOf(false) }
+                    var dialogSessionKey by remember { mutableIntStateOf(0) }
 
                     LaunchedEffect(sheetValue, selectionState) {
                         if (sheetValue == DownloadDialogViewModel.SheetValue.Expanded) {
-                            showDialog = true
-                        } else if (sheetValue == DownloadDialogViewModel.SheetValue.Hidden) {
-                            launch { sheetState.hide() }
-                                .invokeOnCompletion {
-                                    showDialog = false
-                                    if (selectionState == SelectionState.Idle) {
-                                        this@QuickDownloadActivity.finish()
-                                    }
-                                }
+                            hasShownDialog = true
+                            if (!showDialog) {
+                                dialogSessionKey++
+                                showDialog = true
+                            }
+                        } else if (
+                            hasShownDialog &&
+                                sheetValue == DownloadDialogViewModel.SheetValue.Hidden &&
+                                !showDialog &&
+                                selectionState == SelectionState.Idle
+                        ) {
+                            this@QuickDownloadActivity.finish()
                         }
                     }
 
                     if (showDialog) {
-                        DownloadDialog(
-                            state = state,
-                            sheetState = sheetState,
-                            config = Config(),
-                            preferences = preferences,
-                            onPreferencesUpdate = { preferences = it },
-                            onDiagnosticAction = { action ->
-                                when (action) {
-                                    DiagnosticAction.OPEN_STORAGE_PERMISSION -> {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                            runCatching {
-                                                startActivity(
-                                                    Intent(
-                                                            Settings
-                                                                .ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
-                                                        )
-                                                        .setData(Uri.parse("package:$packageName"))
-                                                )
+                        key(dialogSessionKey) {
+                            val sheetState =
+                                rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                            LaunchedEffect(sheetValue, selectionState) {
+                                if (sheetValue == DownloadDialogViewModel.SheetValue.Hidden) {
+                                    try {
+                                        withTimeoutOrNull(350L) { sheetState.hide() }
+                                    } finally {
+                                        if (
+                                            viewModel.sheetValueFlow.value ==
+                                                DownloadDialogViewModel.SheetValue.Hidden
+                                        ) {
+                                            showDialog = false
+                                            if (selectionState == SelectionState.Idle) {
+                                                this@QuickDownloadActivity.finish()
                                             }
                                         }
                                     }
-                                    DiagnosticAction.UPDATE_YTDLP,
-                                    DiagnosticAction.OPEN_TROUBLESHOOTING ->
-                                        openMainRoute(Route.TROUBLESHOOTING)
-                                    DiagnosticAction.OPEN_COOKIES ->
-                                        openMainRoute(Route.COOKIE_PROFILE)
-                                    DiagnosticAction.OPEN_DIRECTORY_SETTINGS ->
-                                        openMainRoute(Route.DOWNLOAD_DIRECTORY)
-                                    DiagnosticAction.OPEN_NETWORK_SETTINGS ->
-                                        openMainRoute(Route.NETWORK_PREFERENCES)
-                                    DiagnosticAction.NONE -> {}
                                 }
-                            },
-                            onActionPost = { viewModel.postAction(it) },
-                        )
+                            }
+                            DownloadDialog(
+                                state = state,
+                                sheetState = sheetState,
+                                config = Config(),
+                                preferences = preferences,
+                                onPreferencesUpdate = { preferences = it },
+                                onDiagnosticAction = { action ->
+                                    when (action) {
+                                        DiagnosticAction.OPEN_STORAGE_PERMISSION -> {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                                runCatching {
+                                                    startActivity(
+                                                        Intent(
+                                                                Settings
+                                                                    .ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
+                                                            )
+                                                            .setData(
+                                                                Uri.parse("package:$packageName")
+                                                            )
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        DiagnosticAction.UPDATE_YTDLP,
+                                        DiagnosticAction.OPEN_TROUBLESHOOTING ->
+                                            openMainRoute(Route.TROUBLESHOOTING)
+                                        DiagnosticAction.OPEN_COOKIES ->
+                                            openMainRoute(Route.COOKIE_PROFILE)
+                                        DiagnosticAction.OPEN_DIRECTORY_SETTINGS ->
+                                            openMainRoute(Route.DOWNLOAD_DIRECTORY)
+                                        DiagnosticAction.OPEN_NETWORK_SETTINGS ->
+                                            openMainRoute(Route.NETWORK_PREFERENCES)
+                                        DiagnosticAction.NONE -> {}
+                                    }
+                                },
+                                onDismissRequest = {
+                                    viewModel.postAction(Action.HideSheet)
+                                    showDialog = false
+                                    if (selectionState == SelectionState.Idle) {
+                                        this@QuickDownloadActivity.finish()
+                                    }
+                                },
+                                onActionPost = { action ->
+                                    viewModel.postAction(action)
+                                    if (action == Action.HideSheet) {
+                                        showDialog = false
+                                        if (selectionState == SelectionState.Idle) {
+                                            this@QuickDownloadActivity.finish()
+                                        }
+                                    }
+                                },
+                            )
+                        }
                     }
 
                     when (selectionState) {

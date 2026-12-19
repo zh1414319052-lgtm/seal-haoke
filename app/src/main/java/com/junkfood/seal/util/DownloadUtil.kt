@@ -1044,6 +1044,9 @@ object DownloadUtil {
                     if (!preserveUploadTime) {
                         addOption("--no-mtime")
                     }
+                    addOption("--socket-timeout", "20")
+                    addOption("--retries", "10")
+                    addOption("--fragment-retries", "10")
                     //                addOption("-v")
                     if (requiresYtdlpPipeline) {
                         addOption("--add-header", "User-Agent:${ShortVideoResolver.MOBILE_USER_AGENT}")
