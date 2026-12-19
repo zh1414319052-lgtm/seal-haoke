@@ -548,6 +548,10 @@
     <string name="webview_switch_mobile">Switch to mobile view</string>
     <string name="diag_image_post_title">Image posts are not supported</string>
     <string name="diag_image_post_desc">This link appears to be a photo/image carousel. Only video links are supported right now.</string>
+    <string name="diag_xhs_token_title">Xiaohongshu link incomplete or expired</string>
+    <string name="diag_xhs_token_desc">This link is missing a valid xsec_token or has expired. Copy a fresh link via Share → Copy Link in the Xiaohongshu app and try again.</string>
+    <string name="diag_wechat_sph_title">WeChat Channels direct download unavailable</string>
+    <string name="diag_wechat_sph_desc">Public WeChat Channels share pages only expose metadata and cover images without direct video URLs, so direct download is not supported.</string>
     <plurals name="item_count">
         <item quantity="one">%d item</item>
         <item quantity="other">%d items</item>

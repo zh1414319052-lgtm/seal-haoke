@@ -6,12 +6,12 @@
 
 ## 当前版本与产物信息 / Release Info
 
-- **版本号 / Version**：`2.0.0-alpha.5-haoke.5`（`arm64-v8a` `versionCode: 200000192`）
+- **版本号 / Version**：`2.0.0-alpha.5-haoke.6`（`arm64-v8a` `versionCode: 200000202`）
 - **应用包名 / Application ID**：`com.junkfood.seal.haoke`（独立包名与独立签名，`FileProvider` 隔离为 `com.junkfood.seal.haoke.provider`，可与官方原版 `com.junkfood.seal` 安全共存）
 - **系统与架构 / Requirements**：Android 7.0+（`minSdk 24`，`targetSdk 35`），`arm64-v8a`
-- **正式安装包 / APK**：`海豹视频下载_v2.0.0-alpha.5-haoke.5_arm64-v8a.apk`
-  - **大小 / Size**：`66,576,326` bytes（`63.49 MB`）
-  - **SHA-256**：`4bd7b1f340d68b8a72c899c22f6589a396241c7a43a07cde7adc748945728a49`
+- **正式安装包 / APK**：`海豹视频下载_v2.0.0-alpha.5-haoke.6_arm64-v8a.apk`
+  - **大小 / Size**：`66,568,134` bytes（`63.48 MB`）
+  - **SHA-256**：`7407f1b089d6ad4acdeb8628a1a00302f837337ad7f34f484bdaf6d869044548`
   - **签名 / Signature**：APK Signature Scheme v2 + v3，`RSA-4096`（`CN=Haoke Tools, OU=Seal, O=Haoke, C=CN`）
   - **证书 SHA-256**：`19b7b7792e7cdeacf738d02299a7fe3174a7a80f18ae66c4f6d77549fe5a93e0`
 - **开源协议 / License**：GNU General Public License v3.0（详见 [LICENSE](LICENSE)）
@@ -38,23 +38,27 @@
    - 优化空队列提示文案字号与水平边距，避免单字孤立换行。
    - 内置 Cookie 浏览器（`WebViewPage`）新增桌面/移动视图切换按钮（`douyin.com` 默认开启桌面视图，动态改写系统默认 WebView UA 与视口并同步 `USER_AGENT_STRING`，避免被重定向至 App 下载落地页）；`ErrorDiagnostic` 新增 `fresh cookies` / `cookies are needed` / `ttwid` 识别（优先于 HTTP 403），引导至「去配置 Cookie」。
 7. **抖音/快手免 Cookie 公开视频直连与体验精修（`haoke.5` 新增，2026-12-19）**：
-   - 新增纯 Kotlin 原生解析与流式下载模块 `ShortVideoResolver.kt`（复用现有 `OkHttp` + `kotlinx.serialization`，**零新增第三方依赖**；公开分享页解析思路参考开源项目 [wujunwei928/parse-video](https://github.com/wujunwei928/parse-video)，`MIT License`，`Copyright (c) 2022 wujunwei928`，与 `GPL-3.0` 兼容）。仅通过标准 HTTP `GET` 解析公开分享页内嵌 JSON（`window._ROUTER_DATA` / `window.INIT_STATE`），**不**伪造反爬签名，**不**绕过验证码/登录墙/DRM；遇图集或人机验证返回清晰提示。
+   - 新增纯 Kotlin 原生解析与流式下载模块 `ShortVideoResolver.kt`（复用现有 `OkHttp` + `kotlinx.serialization`，**零新增第三方依赖**；抖音/快手/小红书公开分享页解析思路参考开源项目 [wujunwei928/parse-video](https://github.com/wujunwei928/parse-video)，`MIT License`，`Copyright (c) 2022 wujunwei928`，与 `GPL-3.0` 兼容；小红书 `originVideoKey` CDN 路径思路参考 [yt-dlp](https://github.com/yt-dlp/yt-dlp)，`The Unlicense`）。仅通过标准 HTTP `GET` 解析公开分享页内嵌 JSON（`window._ROUTER_DATA` / `window.INIT_STATE` / `window.__INITIAL_STATE__`），**不**伪造反爬签名，**不**绕过验证码/登录墙/DRM；遇图集、受保护或人机验证返回清晰提示。
    - 抖音支持 `v.douyin.com` 短链、`douyin.com/video/...`、`jingxuan?modal_id=...`、`iesdouyin.com/share/video/...` 等链接无水印直连解析（提供 `1080P 无水印` / `720P 无水印` 双档探活去重）；快手支持 `v.kuaishou.com`、`kuaishou.com/short-video/...`、`m.gifshow.com`、`m.chenzhongtech.com` 多编码解析（`H.264` 优先、`H.265` 可选、备用 CDN 自动切换与过期 403/404/410 自动重解析一次）。特殊后处理选项（提取音频/裁剪/写元数据/封图/aria2c/分章）自动将直链交由 `yt-dlp` 管线处理。
    - 修复多项链路与体验缺陷：`getPlaylistOrVideoInfo`/`fetchVideoInfoFromUrl` 改用 `-o OUTPUT_TEMPLATE_DEFAULT`（配合 `onFinishDownloading` 去后缀）消除 `Deprecated Feature` 告警；`Cookie.toNetscapeCookieString()` 恒定输出 7 列并清洗空名/异常行及转换 Chromium 过期时间戳；`DownloaderV2` 与 `DownloadDialogViewModel` 完善直连取消、`CancellationException` 过滤与弹窗状态竞态防护；`DownloadPageV2` 消除快速开关输入弹窗的空灰遮罩并实时刷新偏好；`FormatPage` 冰川青 `ExtendedFloatingActionButton` 与底部 `96dp` 留白；修正 `FormatItem.containsAudio` 笔误；`InputUrlDialog` 收藏链接自动提取干净 URL；`WebViewPage` 标题省略号与中英文无障碍标签；设置页「后台下载设置」副标题精简为单行无换行；修复快手码率单位（避免误把 kbps 再除 1000）与抖音两列画质标签孤立换行。
+8. **移除赞助与 Telegram 频道入口 + 小红书直连解析与视频号诊断（`haoke.6` 新增，2026-12-19）**：
+   - 按用户要求移除侧边抽屉（`NavigationDrawer`）、设置页赞助提示卡片（`SettingsPage`）及关于页（`AboutPage`）的「赞助」与「Telegram 频道」入口（并移除 `Route.DONATE` 导航注册），完整保留 `LICENSE`、版权声明、致谢、README、版本发布、`Matrix 空间` 与 YouTube `SponsorBlock` 功能。
+   - 扩展 `ShortVideoResolver.kt` 支持小红书/RedNote 免 Cookie 公开视频直连解析（`xhslink.com`、`xhslink.cn`、`xiaohongshu.com`、`rednote.com` 等域名；无需开启明文 HTTP，自动将短链与 CDN `http://` 地址升级为 `https://`；字符串感知清洗 `__INITIAL_STATE__` 中的 JS `undefined` 字面量；兼容移动端 `noteData.data.noteData` 与桌面端 `note.noteDetailMap.<id>.note` 双结构；优先 `h265` 无水印转码流，同时提供 `h264` 兼容流与经 `Range` `ftyp` 探活的 `originVideoKey` 原画无水印档位，默认一键下载选转码流以避免误拉超大原片）。
+   - `ErrorDiagnostic.kt` 与中英文词条新增「小红书链接缺少或过期校验参数」（引导从 App「分享 → 复制链接」重新获取）与「暂不支持微信视频号直连下载」白话提示（经核实微信视频号公开分享页与匿名接口不暴露视频直链，暂不集成需桌面 HTTPS 代理装根证书拦截解密或第三方元宝个人登录态中转的方案）。
 
 ## 验证状态与已知限制 / Verification & Known Limits
 
-- **单元测试 / Unit Tests**：`AUTO TESTED` — `:app:testGenericDebugUnitTest` **21/21 PASS**（`ExampleUnitTest: 2`、`HaokeUpdateValidatorTest: 7`、`LanguageSettingsTest: 4`、`ShortVideoResolverTest: 8`，0 失败、0 跳过，`app` 模块 0 条非弃用 Kotlin 告警）。
-- **构建与 Lint**：`AUTO TESTED` — `:app:assembleGenericRelease -PnoSplits`（含 R8 压缩、资源裁剪与 `:app:lintVitalGenericRelease`）通过（`2m 35s`）；`zipalign` 与 `apksigner verify`（v2/v3，RSA-4096）通过；100 条 `application-label*`（8 `zh*` = `海豹视频下载`，92 非 `zh` = `Seal`）与 3 条桌面快捷方式词条全零错误；881 个 ZIP 条目零敏感泄漏。
+- **单元测试 / Unit Tests**：`AUTO TESTED` — `:app:testGenericDebugUnitTest` **27/27 PASS**（`ExampleUnitTest: 2`、`HaokeUpdateValidatorTest: 7`、`LanguageSettingsTest: 4`、`ShortVideoResolverTest: 14`，0 失败、0 跳过，`app` 模块 0 条非弃用 Kotlin 告警）。
+- **构建与 Lint**：`AUTO TESTED` — `:app:assembleGenericRelease -PnoSplits`（含 R8 压缩、资源裁剪与 `:app:lintVitalGenericRelease`）通过（`3m 12s`）；`zipalign` 与 `apksigner verify`（v2/v3，RSA-4096）通过；100 条 `application-label*`（8 `zh*` = `海豹视频下载`，92 非 `zh` = `Seal`）与 3 条桌面快捷方式词条全零错误；881 个 ZIP 条目（`classes.dex 7,026,920` 字节，10 个 `arm64-v8a` `.so`）零敏感泄漏。
 - **物理真机实测 / Physical Device**：`DEVICE TESTED` — 一加 `PKG110`（Android 17 / SDK 37，`arm64-v8a`，`1080×2376` @ `480dpi`，`zh-CN`，内置 `yt-dlp 2026.12.17.232812`）：
-  - **安装、冷启动与流畅度（`haoke.5` 终包）**：覆盖安装成功，冷启动 `TotalTime: 214 ms`（首包 `260 ms`），`logcat` 全程 `0` 崩溃；`dumpsys gfxinfo` 实采 `1,841` 帧，`Janky frames: 37 (2.01%)`，帧耗时 `p50: 8ms` / `p90: 11ms` / `p95: 12ms` / `p99: 38ms`（GPU `p50: 3ms` / `p99: 10ms`）。
-  - **界面与细项复核**：设置页「后台下载设置」副标题单行对齐；快速开关「新下载任务」弹窗无灰屏遮罩；`WebViewPage` 顶栏标题省略号正常且桌面切换按钮为中文「切换为移动版网页」；Cookies 列表由 38 条自动清洗为 36 条（剔除 2 条异常项）；`haoke.5` 终包复核快手码率显示正确（`1006.0 Kbps` / `514.2 Kbps`）且抖音两列标签单行无换行（`1080P 无水印` / `720P 无水印`）。
-  - **平台端到端实测（均已检验文件头）**：
-    - **抖音（关闭 Cookie 免登录）**：`douyin.com/video/7720622179963948303` 秒级解析出 `1080P`（`88.02 MB`）与 `720P`（`66.32 MB`），`haoke.5` 首包在约 13 秒内完成 `1080P` 无水印下载（`92,292,968` 字节，`ftypisom` 有效 MP4）。
-    - **快手（关闭 Cookie 免登录）**：`kuaishou.com/short-video/3xaz5gcx2mny6ha` 秒级解析出 `H.264`（`1.39 MB`）与 `H.265`（`0.71 MB`），完成下载（`1,454,714` 字节，`ftypisom` 有效 MP4）。
-    - **本地离线提取 MP3（内置 FFmpeg）**：对刚下载的快手 MP4 执行 `⋮ → 提取音频 → MP3`，成功在 `Download/Seal/Audio/` 生成有效 `ID3v2.4` MP3（`165,595` 字节）。
-    - **B 站（开启 Cookie 回归）**：`BV1GJ411x7h7` 解析正常，`30216 - audio only` 成功下载为 `1,814,821` 字节 `.m4a`；无效链接错误输出与 `logcat` 均**不再出现** `Deprecated Feature` 输出模板告警和 `skipping cookie file entry` 6 列 Cookie 告警。
-  - **注**：上述 `88.02 MB` 抖音下载、`1.39 MB` 快手下载、`165,595` 字节 MP3 提取与 B 站回归在 `haoke.5` 首包完成；终包（仅修正快手码率单位显示与抖音标签文案）复测了冷启动、`gfxinfo` 与双端 `FormatPage`。
+  - **安装、冷启动与流畅度（`haoke.6`）**：覆盖安装成功，首次冷启动 `TotalTime: 722 ms`（`WaitTime: 732 ms`），稳定后二次冷启动 `TotalTime: 257 ms`（`WaitTime: 262 ms`），`logcat` 全程 `0` 崩溃；`dumpsys gfxinfo` 实采 `3,123` 帧，`Janky frames: 84 (2.69%)`，帧耗时 `p50: 6ms` / `p90: 11ms` / `p95: 12ms` / `p99: 38ms`（GPU `p50: 3ms` / `p99: 10ms`）。
+  - **赞助/Telegram 移除复核（`haoke.6`）**：抽屉无「赞助」，设置页无赞助提示卡片，关于页无「赞助」与「Telegram 频道」，保留「检查浩科版更新」「浩科工具站」「本版开源源码（GPL-3.0）」「README」「版本发布」「Matrix 空间」「致谢」「自动更新」「当前版本」「软件包名」。
+  - **小红书与微信视频号端到端实测（`haoke.6`）**：
+    - **小红书公开 4K 视频（免 Cookie）**：`xiaohongshu.com/explore/69ce30d3000000002100791c?xsec_token=...` 秒级解析出封面、`原画 无水印`（`1.10 GB 256.65 Mbps`）、`720P 无水印`（`7.79 MB 1.78 Mbps`，默认推荐）与 `720P H.264`（`10.70 MB 2.45 Mbps`）；点击 `720P 无水印` 约 4 秒下载完成 **`8,167,349` 字节**（`ftypisom` 有效 MP4）。
+    - **小红书 `http://` 图文短链**：`http://xhslink.com/o/7TExNPA5QDJ` 无明文 HTTP 拦截报错，精准提示「暂不支持图集/图文」。
+    - **小红书缺 `xsec_token` 链接**：`xiaohongshu.com/explore/6411cf99000000001300b6d9` 精准提示「小红书链接缺少或过期校验参数」。
+    - **微信视频号公开分享链**：`weixin.qq.com/sph/Axv548mzBF` 实测无法下载（公开页与匿名接口仅返回封面文案、无视频直链），精准提示「暂不支持微信视频号直连下载」。
+  - **历史回归基线（`haoke.5`）**：抖音 `1080P` 无水印（`92,292,968` 字节，`ftypisom`）、快手 `H.264`（`1,454,714` 字节，`ftypisom`）、内置 FFmpeg 离线提取 MP3（`165,595` 字节，`ID3v2.4`）、B 站开启 Cookie 下载 `.m4a`（`1,814,821` 字节，无输出模板弃用告警与 6 列 Cookie 告警）。
 - **更新通道绑定 / Update Channel Binding**：浩科工具站尚无 Seal 既有目录条目，本包 `HaokeUpdateController.SOFTWARE_ID` 保持空串以安全关闭（未写入占位符）；待官网创建条目并完成通道 `register` 后，需将真实 `softwareId` 编译进下一版正式包方可接收线上更新弹窗。
 
 ## English Summary
@@ -66,6 +70,7 @@
 - **Signed Update Client (v1)**: Ed25519-pinned, rollback-checked update notification client (`com.junkfood.seal.updates`) with incompatible upstream GitHub APK self-updates disabled. No new permissions, background services, or telemetry.
 - **Physical-Device Fixes (`haoke.4`)**: Fixed `App.onCreate` cold-start crash (`applicationScope` init ordering & lazy `templateListStateFlow`), hid floating dock during `FormatPage`/`PlaylistSelectionPage`, restored top-bar padding on scrollable screens, darkened and aligned `PreferencesHintCard`, fixed status-bar icon contrast above modal sheets, refined empty-state wrap, added desktop/mobile toggle in built-in cookie `WebViewPage` (defaulting to desktop for `douyin.com`), and updated `ErrorDiagnostic` for `fresh cookies` / `ttwid`.
 - **Direct Douyin & Kuaishou Public Video Resolver (`haoke.5`)**: Added pure-Kotlin `ShortVideoResolver.kt` (no new dependencies; public share-page parsing design inspired by `wujunwei928/parse-video`, MIT License, Copyright (c) 2022 wujunwei928) supporting cookie-less Douyin (`1080P`/`720P` watermark-free) and Kuaishou (`H.264`/`H.265` with backup CDN & expiry re-resolve) public videos, falling back to `yt-dlp` for post-processing options. Fixed `OUTPUT_TEMPLATE_DEFAULT` deprecation warnings, 7-column Netscape cookie serialization & Chromium expiry conversion, sheet hide/show race, `FormatPage` FAB styling & `96dp` bottom clearance, `FormatItem.containsAudio` typo, clean URL bookmarking, WebView title ellipsis & localized labels, single-line battery hint, Kuaishou bitrate units, and Douyin two-column format labels.
+- **Sponsor/Telegram Removal & Xiaohongshu Resolver (`haoke.6`)**: Removed Sponsor and Telegram channel entries from the navigation drawer, settings hint card, and About screen (along with `Route.DONATE`) while keeping GPL-3.0 attribution, credits, README, releases, Matrix, and SponsorBlock. Extended `ShortVideoResolver.kt` to support cookie-less Xiaohongshu/RedNote public videos (`xhslink.com`, `xhslink.cn`, `xiaohongshu.com`, `rednote.com`) with HTTP-to-HTTPS upgrade, string-aware JS `undefined` sanitization, mobile/desktop payload support, `h265` watermark-free priority, `h264` fallback, and Range-probed `originVideoKey` original quality (`yt-dlp` Unlicense reference). Added plain-language diagnostics for invalid/missing Xiaohongshu `xsec_token` and unsupported WeChat Channels (`weixin.qq.com/sph/...`).
 
 ## 构建说明 / Build
 

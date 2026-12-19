@@ -34,12 +34,10 @@ import androidx.compose.material.icons.rounded.SignalWifi4Bar
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.ViewComfy
-import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +51,6 @@ import com.junkfood.seal.App
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.LocalWindowWidthState
 import com.junkfood.seal.ui.common.Route
-import com.junkfood.seal.ui.common.intState
 import com.junkfood.seal.ui.component.DeepSeaCircleIconButton
 import com.junkfood.seal.ui.component.DeepSeaGroupCard
 import com.junkfood.seal.ui.component.DeepSeaTopBar
@@ -63,8 +60,6 @@ import com.junkfood.seal.ui.component.SettingItem
 import com.junkfood.seal.ui.theme.LocalDeepSeaPalette
 import com.junkfood.seal.util.EXTRACT_AUDIO
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
-import com.junkfood.seal.util.PreferenceUtil.updateInt
-import com.junkfood.seal.util.SHOW_SPONSOR_MSG
 
 @SuppressLint("BatteryLife")
 @Composable
@@ -114,9 +109,6 @@ fun SettingsPage(
                 showBatteryHint = !pm.isIgnoringBatteryOptimizations(context.packageName)
             }
         }
-
-    val showSponsorMessage by SHOW_SPONSOR_MSG.intState
-    LaunchedEffect(Unit) { SHOW_SPONSOR_MSG.updateInt(showSponsorMessage + 1) }
 
     val rowDivider: @Composable () -> Unit = {
         HorizontalDivider(
@@ -175,18 +167,6 @@ fun SettingsPage(
                             showBatteryHint =
                                 !pm.isIgnoringBatteryOptimizations(context.packageName)
                         }
-                    }
-                }
-            }
-            if (!showBatteryHint && showSponsorMessage > 30) {
-                item(key = "sponsor_hint") {
-                    PreferencesHintCard(
-                        title = stringResource(id = R.string.sponsor),
-                        icon = Icons.Rounded.VolunteerActivism,
-                        description = stringResource(id = R.string.sponsor_desc),
-                        horizontalPadding = 0.dp,
-                    ) {
-                        onNavigateTo(Route.DONATE)
                     }
                 }
             }

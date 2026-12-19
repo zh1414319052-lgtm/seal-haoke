@@ -38,6 +38,12 @@ object ErrorDiagnostic {
                     suggestionRes = R.string.diag_image_post_desc,
                 )
 
+            lower.contains("xhs_token_invalid") || lower.contains("xhs_sec_server") ->
+                ErrorDiagnosis(
+                    titleRes = R.string.diag_xhs_token_title,
+                    suggestionRes = R.string.diag_xhs_token_desc,
+                )
+
             lower.contains("no space left") ||
                 lower.contains("enospc") ||
                 lower.contains("low_storage") ||
@@ -132,6 +138,14 @@ object ErrorDiagnostic {
                 ErrorDiagnosis(
                     titleRes = R.string.diag_unavailable_title,
                     suggestionRes = R.string.diag_unavailable_desc,
+                )
+
+            lower.contains("unsupported url") &&
+                (lower.contains("weixin.qq.com/sph") ||
+                    lower.contains("channels.weixin.qq.com")) ->
+                ErrorDiagnosis(
+                    titleRes = R.string.diag_wechat_sph_title,
+                    suggestionRes = R.string.diag_wechat_sph_desc,
                 )
 
             lower.contains("unsupported url") ->

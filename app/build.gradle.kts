@@ -47,10 +47,10 @@ android {
         applicationId = "com.junkfood.seal.haoke"
         minSdk = 24
         targetSdk = 35
-        versionCode = 200_000_190
+        versionCode = 200_000_200
         check((versionCode ?: 0) >= currentVersionCode)
 
-        versionName = "$baseVersionName-haoke.5"
+        versionName = "$baseVersionName-haoke.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 

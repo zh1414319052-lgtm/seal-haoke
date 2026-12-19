@@ -553,4 +553,8 @@
     <string name="webview_switch_mobile">切换为移动版网页</string>
     <string name="diag_image_post_title">暂不支持图集/图文</string>
     <string name="diag_image_post_desc">该链接为图文/图集作品，当前仅支持下载视频。</string>
+    <string name="diag_xhs_token_title">小红书链接缺少或过期校验参数</string>
+    <string name="diag_xhs_token_desc">该链接缺少有效的 xsec_token 或已过期。请从小红书 App 点击「分享 → 复制链接」重新复制后再试。</string>
+    <string name="diag_wechat_sph_title">暂不支持微信视频号直连下载</string>
+    <string name="diag_wechat_sph_desc">微信视频号公开分享页仅提供文案与封面，不暴露视频直链，暂无法直接下载。</string>
 </resources>

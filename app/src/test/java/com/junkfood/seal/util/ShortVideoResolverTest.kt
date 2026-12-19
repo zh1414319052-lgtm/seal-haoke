@@ -1,5 +1,6 @@
 package com.junkfood.seal.util
 
+import com.junkfood.seal.R
 import com.junkfood.seal.ui.page.settings.network.Cookie
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -327,5 +328,235 @@ class ShortVideoResolverTest {
         // 13410000000000000 us since 1601-01-01 -> (13410000000 - 11644473600) = 1765526400
         assertEquals(1_765_526_400L, DownloadUtil.chromiumExpiryToUnixSeconds(13_410_000_000_000_000L))
         assertEquals(1_765_526_400L, DownloadUtil.chromiumExpiryToUnixSeconds(1_765_526_400L))
+    }
+
+    @Test
+    fun detectPlatform_recognizesXiaohongshuRednoteAndRejectsWechatSph() {
+        val xhsUrls =
+            listOf(
+                "http://xhslink.com/o/7TExNPA5QDJ",
+                "https://www.xhslink.com/a/abc123",
+                "https://xhslink.cn/o/7TExNPA5QDJ",
+                "https://www.xhslink.cn/o/7TExNPA5QDJ",
+                "https://xiaohongshu.com/explore/69ce30d3000000002100791c",
+                "https://www.xiaohongshu.com/explore/69ce30d3000000002100791c?xsec_token=abc=",
+                "https://m.xiaohongshu.com/discovery/item/69ce30d3000000002100791c",
+                "https://rednote.com/explore/69ce30d3000000002100791c",
+                "https://www.rednote.com/explore/69ce30d3000000002100791c",
+                "https://m.rednote.com/discovery/item/69ce30d3000000002100791c",
+            )
+        for (url in xhsUrls) {
+            assertEquals(url, ShortVideoResolver.Platform.XIAOHONGSHU, ShortVideoResolver.detectPlatform(url))
+        }
+        assertNull(ShortVideoResolver.detectPlatform("https://weixin.qq.com/sph/Axv548mzBF"))
+        assertNull(
+            ShortVideoResolver.detectPlatform(
+                "https://channels.weixin.qq.com/finder-preview/pages/sph?id=Axv548mzBF"
+            )
+        )
+    }
+
+    @Test
+    fun findURLsFromString_extractsXiaohongshuShareTextAndToken() {
+        val shareShort = "78 复制打开小红书，看【测试笔记】 http://xhslink.com/o/7TExNPA5QDJ 精彩内容"
+        assertEquals(listOf("http://xhslink.com/o/7TExNPA5QDJ"), findURLsFromString(shareShort))
+        val shareToken =
+            "看这个视频 https://www.xiaohongshu.com/explore/69ce30d3000000002100791c?xsec_token=ABQNiuPr9iBog5WzaYReZHkB_M-H0_ueF_FpSximzkuxc= 快来看"
+        assertEquals(
+            listOf(
+                "https://www.xiaohongshu.com/explore/69ce30d3000000002100791c?xsec_token=ABQNiuPr9iBog5WzaYReZHkB_M-H0_ueF_FpSximzkuxc="
+            ),
+            findURLsFromString(shareToken),
+        )
+    }
+
+    @Test
+    fun sanitizeJsUndefined_andUpgradeToHttps_preserveStringContents() {
+        val raw = """{"a":undefined,"b":[1,undefined],"t":"title undefined test","u":"undefined_key"}"""
+        assertEquals(
+            """{"a":null,"b":[1,null],"t":"title undefined test","u":"undefined_key"}""",
+            ShortVideoResolver.sanitizeJsUndefined(raw),
+        )
+        assertEquals(
+            "https://sns-video-v6.xhscdn.com/a.mp4",
+            ShortVideoResolver.upgradeToHttps("http://sns-video-v6.xhscdn.com/a.mp4"),
+        )
+        assertEquals(
+            "https://sns-video-v6.xhscdn.com/a.mp4",
+            ShortVideoResolver.upgradeToHttps("https://sns-video-v6.xhscdn.com/a.mp4"),
+        )
+    }
+
+    @Test
+    fun parseXiaohongshuInitialState_mobileDualStreamAndDesktopFallback() {
+        val mobileJs =
+            """
+            {
+              "noteData": {
+                "data": {
+                  "noteData": {
+                    "noteId": "69ce30d3000000002100791c",
+                    "title": "小红书双流测试",
+                    "type": "video",
+                    "time": 1775120595000,
+                    "user": { "userId": "u1", "nickName": "测试博主" },
+                    "extra": undefined,
+                    "imageList": [{ "url": "http://sns-webpic-qc.xhscdn.com/cover.jpg" }],
+                    "video": {
+                      "consumer": { "originVideoKey": "spectrum/1040g35831uf1ht6g2s105n2tpiemlmg092dm8g8" },
+                      "media": {
+                        "video": { "duration": 36, "drmType": 0 },
+                        "stream": {
+                          "h264": [{
+                            "masterUrl": "http://sns-video-v6.xhscdn.com/h264.mp4",
+                            "backupUrls": ["http://sns-bak-v1.xhscdn.com/h264.mp4"],
+                            "width": 1280, "height": 720, "duration": 35776, "size": 11217043,
+                            "videoCodec": "h264"
+                          }],
+                          "h265": [{
+                            "masterUrl": "http://sns-video-v6.xhscdn.com/h265.mp4",
+                            "backupUrls": ["http://sns-bak-v1.xhscdn.com/h265.mp4"],
+                            "width": 1280, "height": 720, "duration": 35776, "size": 8166984,
+                            "videoCodec": "hevc"
+                          }]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        val parsed =
+            ShortVideoResolver.parseXiaohongshuInitialState(
+                jsonText = mobileJs,
+                originalUrl = "https://www.xiaohongshu.com/explore/69ce30d3000000002100791c?xsec_token=abc=",
+                finalUrl = "https://www.xiaohongshu.com/discovery/item/69ce30d3000000002100791c?xsec_token=abc=",
+            )
+        val formats = parsed.videoInfo.formats.orEmpty()
+        assertEquals(2, formats.size)
+        // h265 无水印排在末尾，FormatPage 倒序后置顶；h264 不标无水印。
+        assertEquals("hvc1", formats.last().vcodec)
+        assertTrue(formats.last().format.orEmpty().contains("无水印"))
+        assertTrue(formats.last().url.orEmpty().startsWith("https://"))
+        assertTrue((formats.last().tbr ?: 0.0) > 500.0)
+        assertEquals("avc1", formats.first().vcodec)
+        assertFalse(formats.first().format.orEmpty().contains("无水印"))
+        assertTrue(formats.first().url.orEmpty().startsWith("https://"))
+        assertEquals(
+            listOf("https://sns-bak-v1.xhscdn.com/h265.mp4"),
+            parsed.backupMap["https://sns-video-v6.xhscdn.com/h265.mp4"],
+        )
+        assertEquals(
+            "https://sns-video-bd.xhscdn.com/spectrum/1040g35831uf1ht6g2s105n2tpiemlmg092dm8g8",
+            parsed.originVideoUrl,
+        )
+        assertEquals("https://sns-webpic-qc.xhscdn.com/cover.jpg", parsed.videoInfo.thumbnail)
+        assertEquals("测试博主", parsed.videoInfo.uploader)
+        assertEquals(ShortVideoResolver.EXTRACTOR_XIAOHONGSHU, parsed.videoInfo.extractor)
+        assertNotNull(parsed.videoInfo.uploadDate)
+
+        // 桌面端结构仅 h264 兼容 + 非法 originVideoKey（路径穿越）忽略
+        val desktopJs =
+            """
+            {
+              "note": {
+                "currentNoteId": "69ce30d3000000002100791c",
+                "noteDetailMap": {
+                  "69ce30d3000000002100791c": {
+                    "note": {
+                      "title": "桌面端测试",
+                      "user": { "nickname": "桌面作者" },
+                      "imageList": [{ "urlDefault": "http://sns-webpic-qc.xhscdn.com/d.jpg" }],
+                      "video": {
+                        "consumer": { "originVideoKey": "../secret/file" },
+                        "media": {
+                          "video": { "duration": 20 },
+                          "stream": {
+                            "h264": [{
+                              "masterUrl": "http://sns-video-v6.xhscdn.com/d.mp4",
+                              "width": 1080, "height": 1920, "size": 5000000, "videoCodec": "h264"
+                            }]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        val desktopParsed =
+            ShortVideoResolver.parseXiaohongshuInitialState(
+                jsonText = desktopJs,
+                originalUrl = "https://www.xiaohongshu.com/explore/69ce30d3000000002100791c?xsec_token=abc=",
+                finalUrl = "https://www.xiaohongshu.com/explore/69ce30d3000000002100791c?xsec_token=abc=",
+            )
+        assertEquals("桌面作者", desktopParsed.videoInfo.uploader)
+        assertNull(desktopParsed.originVideoUrl)
+        assertEquals("1080P H.264", desktopParsed.videoInfo.formats?.single()?.format)
+        assertEquals("https://sns-webpic-qc.xhscdn.com/d.jpg", desktopParsed.videoInfo.thumbnail)
+    }
+
+    @Test
+    fun parseXiaohongshuInitialState_rejectsImageDrmAndEmptyShell() {
+        val imageJs =
+            """{"noteData":{"data":{"noteData":{"noteId":"abc","type":"normal","imageList":[{"url":"http://img.example.com/1.jpg"}],"video":{"media":{"stream":{}}}}}}}"""
+        try {
+            ShortVideoResolver.parseXiaohongshuInitialState(
+                imageJs,
+                "http://xhslink.com/o/7TExNPA5QDJ",
+                "https://www.xiaohongshu.com/discovery/item/abc",
+            )
+            throw AssertionError("Expected image post exception")
+        } catch (e: ShortVideoResolver.ShortVideoException) {
+            assertFalse(e.allowYtdlpFallback)
+            assertTrue(e.message.orEmpty().contains(ShortVideoResolver.ERROR_IMAGE_POST_PREFIX))
+        }
+
+        val drmJs =
+            """{"noteData":{"data":{"noteData":{"noteId":"abc","video":{"media":{"video":{"drmType":1},"stream":{"h265":[{"masterUrl":"https://v.example.com/a.mp4"}]}}}}}}}"""
+        try {
+            ShortVideoResolver.parseXiaohongshuInitialState(
+                drmJs,
+                "https://www.xiaohongshu.com/explore/abc?xsec_token=x",
+                "https://www.xiaohongshu.com/explore/abc?xsec_token=x",
+            )
+            throw AssertionError("Expected DRM exception")
+        } catch (e: ShortVideoResolver.ShortVideoException) {
+            assertFalse(e.allowYtdlpFallback)
+            assertTrue(e.message.orEmpty().contains("DRM"))
+        }
+
+        val shellJs = """{"global":{"appSettings":{}},"noteData":{"data":{}}}"""
+        try {
+            ShortVideoResolver.parseXiaohongshuInitialState(
+                shellJs,
+                "https://www.xiaohongshu.com/explore/abc",
+                "https://www.xiaohongshu.com/",
+            )
+            throw AssertionError("Expected token invalid exception")
+        } catch (e: ShortVideoResolver.ShortVideoException) {
+            assertFalse(e.allowYtdlpFallback)
+            assertTrue(e.message.orEmpty().contains(ShortVideoResolver.ERROR_XHS_TOKEN_PREFIX))
+        }
+    }
+
+    @Test
+    fun errorDiagnostic_handlesXiaohongshuTokenAndWechatSph() {
+        val tokenDiag =
+            ErrorDiagnostic.diagnose(
+                ShortVideoResolver.ShortVideoException(
+                    "${ShortVideoResolver.ERROR_XHS_TOKEN_PREFIX}: missing token",
+                    allowYtdlpFallback = false,
+                )
+            )
+        assertEquals(R.string.diag_xhs_token_title, tokenDiag?.titleRes)
+
+        val sphDiag =
+            ErrorDiagnostic.diagnose(
+                RuntimeException("ERROR: Unsupported URL: https://weixin.qq.com/sph/Axv548mzBF")
+            )
+        assertEquals(R.string.diag_wechat_sph_title, sphDiag?.titleRes)
     }
 }

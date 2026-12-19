@@ -42,21 +42,27 @@ import okhttp3.Request
 import okhttp3.Response
 
 /**
- * 抖音 / 快手公开分享页原生解析与直连流式下载模块。
+ * 抖音 / 快手 / 小红书公开分享页原生解析与直连流式下载模块。
  *
  * 解析思路参考开源项目 wujunwei928/parse-video（https://github.com/wujunwei928/parse-video），
- * 原项目采用 MIT License，Copyright (c) 2022 wujunwei928（与 GPL-3.0 兼容），此处已改写为纯 Kotlin 实现。
+ * 原项目采用 MIT License，Copyright (c) 2022 wujunwei928（与 GPL-3.0 兼容）；
+ * 小红书 originVideoKey CDN 路径思路参考 yt-dlp（https://github.com/yt-dlp/yt-dlp，The Unlicense），
+ * 此处均已独立改写为纯 Kotlin 实现。
  *
- * 合规约束：仅通过标准 HTTP GET 读取公开分享页内嵌 JSON（window._ROUTER_DATA / window.INIT_STATE），
- * 不伪造反爬签名，不绕过验证码、人机校验、登录墙或 DRM；遇图集或验证提示直接返回明确错误。
+ * 合规约束：仅通过标准 HTTP GET 读取公开分享页内嵌 JSON
+ * （window._ROUTER_DATA / window.INIT_STATE / window.__INITIAL_STATE__），
+ * 不伪造反爬签名，不绕过验证码、人机校验、登录墙或 DRM；遇图集、受保护或校验失效链接直接返回明确错误。
  */
 object ShortVideoResolver {
 
     const val EXTRACTOR_DOUYIN = "douyin_direct"
     const val EXTRACTOR_KUAISHOU = "kuaishou_direct"
+    const val EXTRACTOR_XIAOHONGSHU = "xiaohongshu_direct"
     const val KUAISHOU_REFERER = "https://www.kuaishou.com/"
 
     const val ERROR_IMAGE_POST_PREFIX = "IMAGE_POST_UNSUPPORTED"
+    const val ERROR_XHS_TOKEN_PREFIX = "XHS_TOKEN_INVALID"
+    private const val XHS_ORIGIN_CDN_PREFIX = "https://sns-video-bd.xhscdn.com/"
     private const val MIN_FREE_SPACE_BYTES = 100L * 1024L * 1024L
     private const val EXTRA_SPACE_MARGIN_BYTES = 16L * 1024L * 1024L
     private const val LOW_STORAGE_MARKER = "LOW_STORAGE"
@@ -102,10 +108,29 @@ object ShortVideoResolver {
             "gifshow.com",
         )
 
+    private val XIAOHONGSHU_HOSTS =
+        setOf(
+            "xhslink.com",
+            "www.xhslink.com",
+            "xhslink.cn",
+            "www.xhslink.cn",
+            "xiaohongshu.com",
+            "www.xiaohongshu.com",
+            "m.xiaohongshu.com",
+            "rednote.com",
+            "www.rednote.com",
+            "m.rednote.com",
+        )
+
     private val ROUTER_DATA_REGEX =
         Regex("""window\._ROUTER_DATA\s*=\s*(\{.*?\})\s*</script>""", setOf(RegexOption.DOT_MATCHES_ALL))
     private val INIT_STATE_REGEX =
         Regex("""window\.INIT_STATE\s*=\s*(\{.*?\})\s*</script>""", setOf(RegexOption.DOT_MATCHES_ALL))
+    private val INITIAL_STATE_REGEX =
+        Regex(
+            """window\.__INITIAL_STATE__\s*=\s*(\{.*?\})\s*;?\s*</script>""",
+            setOf(RegexOption.DOT_MATCHES_ALL),
+        )
     private val CANONICAL_REGEX =
         Regex(
             """<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']|<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical["']""",
@@ -113,6 +138,8 @@ object ShortVideoResolver {
         )
     private val DOUYIN_ID_PATH_REGEX = Regex("""/(?:share/)?(?:video|note)/(\d{10,25})""")
     private val KUAISHOU_ID_PATH_REGEX = Regex("""/(?:short-video|fw/photo|fw/long-video)/([0-9A-Za-z_-]{6,32})""")
+    private val XHS_NOTE_ID_REGEX = Regex("""/(?:explore|discovery/item)/([0-9a-fA-F]{16,32})""")
+    private val XHS_ORIGIN_KEY_REGEX = Regex("""^[A-Za-z0-9._/-]{6,256}$""")
     private val DIGITS_ID_REGEX = Regex("""^\d{10,25}$""")
     private val CONTENT_RANGE_TOTAL_REGEX = Regex("""bytes\s+\d+-\d+/(\d+)""", RegexOption.IGNORE_CASE)
     private val RATIO_PARAM_REGEX = Regex("""([?&]ratio=)[^&]+""")
@@ -120,6 +147,7 @@ object ShortVideoResolver {
     enum class Platform {
         DOUYIN,
         KUAISHOU,
+        XIAOHONGSHU,
     }
 
     class ShortVideoException(
@@ -146,6 +174,13 @@ object ShortVideoResolver {
         val backupMap: Map<String, List<String>>,
     )
 
+    internal data class XiaohongshuParsed(
+        val videoInfo: VideoInfo,
+        val backupMap: Map<String, List<String>>,
+        val originVideoUrl: String?,
+        val durationSec: Double,
+    )
+
     private data class DouyinCandidate(
         val formatId: String,
         val label: String,
@@ -168,8 +203,17 @@ object ShortVideoResolver {
         val sizeBytes: Long,
     )
 
+    private data class XiaohongshuFormatEntry(
+        val format: Format,
+        val codecRank: Int,
+        val maxDim: Int,
+        val sizeBytes: Long,
+    )
+
     fun isDirectVideoInfo(info: VideoInfo): Boolean =
-        info.extractor == EXTRACTOR_DOUYIN || info.extractor == EXTRACTOR_KUAISHOU
+        info.extractor == EXTRACTOR_DOUYIN ||
+            info.extractor == EXTRACTOR_KUAISHOU ||
+            info.extractor == EXTRACTOR_XIAOHONGSHU
 
     fun supportsUrl(rawUrl: String): Boolean = detectPlatform(rawUrl) != null
 
@@ -191,9 +235,71 @@ object ShortVideoResolver {
         return when {
             host in DOUYIN_HOSTS -> Platform.DOUYIN
             host in KUAISHOU_HOSTS -> Platform.KUAISHOU
+            host in XIAOHONGSHU_HOSTS -> Platform.XIAOHONGSHU
             else -> null
         }
     }
+
+    internal fun extractXiaohongshuNoteId(rawUrl: String): String? {
+        val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return null
+        val path = uri.path.orEmpty()
+        return XHS_NOTE_ID_REGEX.find(path)?.groupValues?.getOrNull(1)
+    }
+
+    internal fun upgradeToHttps(raw: String): String {
+        val trimmed = raw.trim()
+        return if (trimmed.startsWith("http://", ignoreCase = true)) {
+            "https://" + trimmed.substring(7)
+        } else {
+            trimmed
+        }
+    }
+
+    internal fun sanitizeJsUndefined(input: String): String {
+        val out = StringBuilder(input.length)
+        var i = 0
+        val n = input.length
+        var inString = false
+        var escaped = false
+        while (i < n) {
+            val ch = input[i]
+            if (inString) {
+                out.append(ch)
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+                i++
+            } else {
+                if (ch == '"') {
+                    inString = true
+                    out.append(ch)
+                    i++
+                } else if (ch == 'u' && input.startsWith("undefined", startIndex = i)) {
+                    val prevOk = i == 0 || !isJsIdentChar(input[i - 1])
+                    val nextIdx = i + 9
+                    val nextOk = nextIdx >= n || !isJsIdentChar(input[nextIdx])
+                    if (prevOk && nextOk) {
+                        out.append("null")
+                        i = nextIdx
+                    } else {
+                        out.append(ch)
+                        i++
+                    }
+                } else {
+                    out.append(ch)
+                    i++
+                }
+            }
+        }
+        return out.toString()
+    }
+
+    private fun isJsIdentChar(ch: Char): Boolean =
+        ch.isLetterOrDigit() || ch == '_' || ch == '$'
 
     internal fun extractDouyinVideoId(rawUrl: String): String? {
         val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return null
@@ -232,6 +338,7 @@ object ShortVideoResolver {
             when (platform) {
                 Platform.DOUYIN -> resolveDouyin(rawUrl.trim(), preferences, taskKey)
                 Platform.KUAISHOU -> resolveKuaishou(rawUrl.trim(), preferences, taskKey)
+                Platform.XIAOHONGSHU -> resolveXiaohongshu(rawUrl.trim(), preferences, taskKey)
             }
         }
     }
@@ -910,6 +1017,536 @@ object ShortVideoResolver {
                 fps = best.fps,
             )
         return KuaishouParsed(videoInfo = info, backupMap = backupMap)
+    }
+
+    private fun resolveXiaohongshu(
+        rawUrl: String,
+        preferences: DownloadPreferences,
+        taskKey: String?,
+    ): VideoInfo {
+        val noRedirectClient = buildClient(preferences, followRedirects = false)
+        val (finalUrl, html) = fetchXiaohongshuPage(noRedirectClient, rawUrl, taskKey)
+
+        val jsonText =
+            INITIAL_STATE_REGEX.find(html)?.groupValues?.getOrNull(1)?.trim()
+                ?: if (
+                    html.contains("captcha", ignoreCase = true) ||
+                        html.contains("验证码") ||
+                        html.contains("website-login/captcha", ignoreCase = true)
+                ) {
+                    throw ShortVideoException(
+                        "captcha required: 小红书触发人机验证或要求登录，请稍后重试",
+                        allowYtdlpFallback = false,
+                    )
+                } else {
+                    throw ShortVideoException(
+                        "xiaohongshu __INITIAL_STATE__ missing",
+                        allowYtdlpFallback = true,
+                    )
+                }
+
+        val parsed = parseXiaohongshuInitialState(jsonText, rawUrl, finalUrl)
+        val streamFormats = parsed.videoInfo.formats.orEmpty()
+        val existingPaths =
+            streamFormats
+                .mapNotNull { fmt ->
+                    fmt.url?.let { u ->
+                        runCatching {
+                            val uri = URI(u)
+                            "${uri.host}${uri.path}"
+                        }.getOrDefault(u)
+                    }
+                }
+                .toSet()
+
+        val originFormat =
+            parsed.originVideoUrl?.let { originUrl ->
+                val probed = probeXiaohongshuOrigin(noRedirectClient, originUrl, taskKey)
+                if (probed != null) {
+                    val probedPath =
+                        runCatching {
+                            val uri = URI(probed.finalUrl)
+                            "${uri.host}${uri.path}"
+                        }.getOrDefault(probed.finalUrl)
+                    if (probedPath !in existingPaths) {
+                        val tbr =
+                            if (parsed.durationSec > 0.0) {
+                                probed.fileSize * 8.0 / parsed.durationSec / 1000.0
+                            } else {
+                                null
+                            }
+                        Format(
+                            formatId = "xhs-origin",
+                            format = "原画 无水印",
+                            ext = "mp4",
+                            vcodec = "orig",
+                            acodec = "mp4a.40.2",
+                            url = probed.finalUrl,
+                            fileSize = probed.fileSize.toDouble(),
+                            tbr = tbr,
+                        )
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+            }
+
+        val allFormats =
+            if (originFormat != null) streamFormats + originFormat else streamFormats
+        if (allFormats.isEmpty()) {
+            throw ShortVideoException(
+                "xiaohongshu no playable media",
+                allowYtdlpFallback = true,
+            )
+        }
+
+        // 默认一键下载优先选取转码流（h265 无水印），避免误拉 1 GB+ 的 4K 原片；
+        // 格式选择页倒序展示时，原画无水印排在最顶部供用户按需手动选择。
+        val bestFormat =
+            if (streamFormats.isNotEmpty()) {
+                selectPreferredFormat(streamFormats, preferences.videoResolution)
+            } else {
+                originFormat!!
+            }
+
+        if (backupUrlsByDirectUrl.size > MAX_BACKUP_CACHE_ENTRIES) {
+            backupUrlsByDirectUrl.clear()
+        }
+        parsed.backupMap.forEach { (url, backups) ->
+            if (backups.isNotEmpty()) {
+                backupUrlsByDirectUrl[url] = backups
+            }
+        }
+
+        return parsed.videoInfo.copy(
+            formats = allFormats,
+            requestedFormats = listOf(bestFormat),
+            vcodec = bestFormat.vcodec,
+            acodec = bestFormat.acodec,
+            width = bestFormat.width,
+            height = bestFormat.height,
+            fileSize = bestFormat.fileSize,
+            tbr = bestFormat.tbr,
+            fps = bestFormat.fps,
+        )
+    }
+
+    private fun fetchXiaohongshuPage(
+        noRedirectClient: OkHttpClient,
+        startUrl: String,
+        taskKey: String?,
+    ): Pair<String, String> {
+        var current = upgradeToHttps(startUrl)
+        repeat(MAX_REDIRECT_HOPS) {
+            val httpUrl = validateHttpUrl(upgradeToHttps(current))
+            val urlStr = httpUrl.toString()
+            val pathLower = httpUrl.encodedPath.lowercase(Locale.ROOT)
+            if (
+                urlStr.contains("/404/sec_", ignoreCase = true) ||
+                    urlStr.contains("source=xhs_sec_server", ignoreCase = true) ||
+                    (pathLower.contains("/404") && urlStr.contains("errorCode=", ignoreCase = true))
+            ) {
+                throw ShortVideoException(
+                    "$ERROR_XHS_TOKEN_PREFIX: 小红书链接缺少或过期校验参数，请从小红书 App 点击「分享 → 复制链接」重新获取",
+                    allowYtdlpFallback = false,
+                )
+            }
+            if (
+                urlStr.contains("website-login/captcha", ignoreCase = true) ||
+                    urlStr.contains("captcha", ignoreCase = true) ||
+                    pathLower.contains("/login")
+            ) {
+                throw ShortVideoException(
+                    "captcha required: 小红书触发人机验证或要求登录，请稍后重试",
+                    allowYtdlpFallback = false,
+                )
+            }
+
+            val req =
+                Request.Builder()
+                    .url(httpUrl)
+                    .header("User-Agent", MOBILE_USER_AGENT)
+                    .header(
+                        "Accept",
+                        "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    )
+                    .header("Accept-Language", "zh-CN,zh;q=0.9")
+                    .get()
+                    .build()
+            val call = noRedirectClient.newCall(req)
+            registerCall(taskKey, call)
+            var nextUrl: String? = null
+            var bodyText: String? = null
+            try {
+                call.execute().use { resp ->
+                    if (resp.isRedirect) {
+                        val loc =
+                            resp.header("Location")
+                                ?: throw ShortVideoException(
+                                    "xiaohongshu redirect missing Location",
+                                    allowYtdlpFallback = true,
+                                )
+                        val resolved =
+                            httpUrl.resolve(loc)?.toString()
+                                ?: throw ShortVideoException(
+                                    "xiaohongshu invalid redirect Location",
+                                    allowYtdlpFallback = true,
+                                )
+                        nextUrl = upgradeToHttps(resolved)
+                    } else if (resp.isSuccessful) {
+                        bodyText = resp.body?.string().orEmpty()
+                    } else {
+                        throw ShortVideoException(
+                            "xiaohongshu HTTP ${resp.code}",
+                            allowYtdlpFallback = true,
+                        )
+                    }
+                }
+            } catch (e: IOException) {
+                if (call.isCanceled()) throw YoutubeDL.CanceledException()
+                throw e
+            } finally {
+                unregisterCall(taskKey, call)
+            }
+            if (bodyText != null) return urlStr to bodyText!!
+            current = nextUrl!!
+        }
+        throw ShortVideoException("xiaohongshu too many redirects", allowYtdlpFallback = true)
+    }
+
+    internal fun parseXiaohongshuInitialState(
+        jsonText: String,
+        originalUrl: String,
+        finalUrl: String,
+    ): XiaohongshuParsed {
+        val sanitized = sanitizeJsUndefined(jsonText.trim())
+        val root = json.parseToJsonElement(sanitized).jsonObject
+        val mobileNote = root.obj("noteData")?.obj("data")?.obj("noteData")
+        val note =
+            if (mobileNote != null && mobileNote.isNotEmpty()) {
+                mobileNote
+            } else {
+                root.obj("note")?.let { n ->
+                    n.string("currentNoteId")
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { cid -> n.obj("noteDetailMap")?.obj(cid)?.obj("note") }
+                }
+            }
+
+        if (note == null || note.isEmpty()) {
+            val finalUri = runCatching { URI(finalUrl) }.getOrNull()
+            val finalPath = finalUri?.path.orEmpty()
+            if (finalPath.isEmpty() || finalPath == "/" || finalPath.contains("/404")) {
+                throw ShortVideoException(
+                    "$ERROR_XHS_TOKEN_PREFIX: 小红书链接已失效或缺少校验参数，请重新分享复制链接",
+                    allowYtdlpFallback = false,
+                )
+            }
+            throw ShortVideoException("xiaohongshu note payload empty", allowYtdlpFallback = true)
+        }
+
+        val videoObj = note.obj("video")
+        val mediaVideoObj = videoObj?.obj("media")?.obj("video")
+        val drmType = mediaVideoObj?.int("drmType")
+        if (drmType != null && drmType != 0) {
+            throw ShortVideoException(
+                "video unavailable: 该小红书视频受 DRM 保护，不支持下载",
+                allowYtdlpFallback = false,
+            )
+        }
+
+        val noteId =
+            note.string("noteId")?.takeIf { it.isNotBlank() }
+                ?: note.string("id")?.takeIf { it.isNotBlank() }
+                ?: extractXiaohongshuNoteId(finalUrl)
+                ?: extractXiaohongshuNoteId(originalUrl)
+                ?: "xhs_${System.currentTimeMillis()}"
+        val title =
+            note.string("title")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: note
+                    .string("desc")
+                    ?.lineSequence()
+                    ?.firstOrNull { it.isNotBlank() }
+                    ?.trim()
+                    ?.take(80)
+                ?: "小红书视频_$noteId"
+        val userObj = note.obj("user")
+        val uploader =
+            userObj?.string("nickname")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: userObj?.string("nickName")?.trim().orEmpty()
+        val timeMs = note.long("time")?.takeIf { it > 0L }
+        val epoch = timeMs?.let { (it / 1000L).toInt() }
+        val uploadDate = timeMs?.let { formatUploadDate(it) }
+
+        val firstImage = note.arr("imageList")?.firstOrNull() as? JsonObject
+        val thumbnail =
+            listOfNotNull(
+                    firstImage?.string("urlDefault"),
+                    firstImage?.string("url"),
+                    (firstImage?.arr("infoList")?.firstOrNull() as? JsonObject)?.string("url"),
+                )
+                .firstOrNull { isValidHttpUrlString(it) }
+                ?.let { upgradeToHttps(it) }
+
+        val fallbackDurationSec =
+            mediaVideoObj?.double("duration")?.takeIf { it > 0.0 }
+                ?: videoObj?.obj("capa")?.double("duration")?.takeIf { it > 0.0 }
+                ?: 0.0
+
+        val streamObj = videoObj?.obj("media")?.obj("stream")
+        val entries = mutableListOf<XiaohongshuFormatEntry>()
+        val backupMap = mutableMapOf<String, List<String>>()
+        val seenPaths = mutableSetOf<String>()
+        var resolvedDurationSec = fallbackDurationSec
+
+        fun collectStream(streamKey: String, codecRank: Int, defaultVcodec: String) {
+            val arr = streamObj?.arr(streamKey) ?: return
+            arr.forEachIndexed { idx, el ->
+                val item = el as? JsonObject ?: return@forEachIndexed
+                val rawMaster = item.string("masterUrl")?.takeIf { isValidHttpUrlString(it) }
+                    ?: return@forEachIndexed
+                val masterUrl = upgradeToHttps(rawMaster)
+                val dedupPath =
+                    runCatching {
+                        val u = URI(masterUrl)
+                        "${u.host}${u.path}"
+                    }.getOrDefault(masterUrl)
+                if (dedupPath in seenPaths) return@forEachIndexed
+                seenPaths.add(dedupPath)
+
+                val backups =
+                    item.arr("backupUrls")
+                        ?.mapNotNull { b ->
+                            b.stringValue()
+                                ?.takeIf { isValidHttpUrlString(it) }
+                                ?.let { upgradeToHttps(it) }
+                        }
+                        ?.filter { it != masterUrl }
+                        ?.distinct()
+                        .orEmpty()
+                if (backups.isNotEmpty()) backupMap[masterUrl] = backups
+
+                val w = item.int("width") ?: 0
+                val h = item.int("height") ?: 0
+                val shortSide = minOf(w, h)
+                val resText =
+                    when {
+                        shortSide >= 2160 -> "4K"
+                        shortSide >= 1440 -> "2K"
+                        shortSide >= 1080 -> "1080P"
+                        shortSide >= 720 -> "720P"
+                        shortSide > 0 -> "${shortSide}P"
+                        else -> ""
+                    }
+                val label =
+                    when (streamKey) {
+                        "h265" -> "${resText.ifEmpty { "H.265" }} 无水印"
+                        "h264" -> "${resText.ifEmpty { "标清" }} H.264"
+                        else -> "${resText.ifEmpty { "默认" }} AV1"
+                    }
+                val itemDurSec = (item.double("duration") ?: 0.0) / 1000.0
+                val effDurSec = if (itemDurSec > 0.0) itemDurSec else fallbackDurationSec
+                if (effDurSec > resolvedDurationSec) resolvedDurationSec = effDurSec
+
+                val sizeBytes = item.long("size") ?: -1L
+                val avgBitrateRaw = item.double("avgBitrate")
+                val tbr =
+                    when {
+                        sizeBytes > 0L && effDurSec > 0.0 -> sizeBytes * 8.0 / effDurSec / 1000.0
+                        avgBitrateRaw != null && avgBitrateRaw > 0.0 ->
+                            if (avgBitrateRaw > 100_000.0) avgBitrateRaw / 1000.0 else avgBitrateRaw
+                        else -> null
+                    }
+                val rawCodec = item.string("videoCodec")?.trim().orEmpty().lowercase(Locale.ROOT)
+                val vcodec =
+                    when {
+                        rawCodec.contains("hevc") || rawCodec.contains("hvc") || rawCodec.contains("265") ->
+                            "hvc1"
+                        rawCodec.contains("264") || rawCodec.contains("avc") -> "avc1"
+                        rawCodec.contains("av1") || rawCodec.contains("av01") -> "av01"
+                        else -> defaultVcodec
+                    }
+
+                entries.add(
+                    XiaohongshuFormatEntry(
+                        format =
+                            Format(
+                                formatId = "xhs-$streamKey-${idx + 1}",
+                                format = label,
+                                ext = "mp4",
+                                vcodec = vcodec,
+                                acodec = "mp4a.40.2",
+                                url = masterUrl,
+                                width = w.takeIf { it > 0 }?.toDouble(),
+                                height = h.takeIf { it > 0 }?.toDouble(),
+                                fps = item.double("fps"),
+                                fileSize = sizeBytes.takeIf { it > 0L }?.toDouble(),
+                                tbr = tbr,
+                            ),
+                        codecRank = codecRank,
+                        maxDim = maxOf(w, h),
+                        sizeBytes = sizeBytes,
+                    )
+                )
+            }
+        }
+
+        // h265 无水印流排在 h264 后，FormatPage 倒序展示时无水印优先置顶。
+        collectStream("h264", codecRank = 0, defaultVcodec = "avc1")
+        collectStream("h265", codecRank = 1, defaultVcodec = "hvc1")
+        if (entries.isEmpty()) {
+            collectStream("av1", codecRank = 0, defaultVcodec = "av01")
+        }
+
+        val originKey = videoObj?.obj("consumer")?.string("originVideoKey")?.trim()
+        val originVideoUrl =
+            originKey
+                ?.takeIf {
+                    XHS_ORIGIN_KEY_REGEX.matches(it) &&
+                        !it.contains("..") &&
+                        !it.startsWith("/")
+                }
+                ?.let { XHS_ORIGIN_CDN_PREFIX + it }
+
+        if (entries.isEmpty() && originVideoUrl == null) {
+            val imageList = note.arr("imageList")
+            if (imageList != null && imageList.isNotEmpty()) {
+                throw ShortVideoException(
+                    "$ERROR_IMAGE_POST_PREFIX: 暂不支持小红书图文/图集笔记，仅支持视频",
+                    allowYtdlpFallback = false,
+                )
+            }
+            if (finalUrl.contains("/404") || !finalUrl.contains("xsec_token=")) {
+                throw ShortVideoException(
+                    "$ERROR_XHS_TOKEN_PREFIX: 小红书链接缺少或过期校验参数，请重新分享复制链接",
+                    allowYtdlpFallback = false,
+                )
+            }
+            throw ShortVideoException("xiaohongshu no playable media", allowYtdlpFallback = true)
+        }
+
+        val sortedFormats =
+            entries
+                .sortedWith(
+                    compareBy<XiaohongshuFormatEntry> { it.codecRank }
+                        .thenBy { it.maxDim }
+                        .thenBy { it.sizeBytes }
+                )
+                .map { it.format }
+        val firstFmt = sortedFormats.lastOrNull()
+
+        val info =
+            VideoInfo(
+                id = noteId,
+                title = title,
+                formats = sortedFormats,
+                requestedFormats = firstFmt?.let { listOf(it) }.orEmpty(),
+                thumbnail = thumbnail,
+                uploader = uploader,
+                duration = resolvedDurationSec.takeIf { it > 0.0 },
+                webpageUrl = finalUrl,
+                originalUrl = originalUrl,
+                extractor = EXTRACTOR_XIAOHONGSHU,
+                extractorKey = "Xiaohongshu",
+                uploadDate = uploadDate,
+                epoch = epoch,
+                ext = "mp4",
+                vcodec = firstFmt?.vcodec.orEmpty(),
+                acodec = firstFmt?.acodec.orEmpty(),
+                width = firstFmt?.width,
+                height = firstFmt?.height,
+                fileSize = firstFmt?.fileSize,
+                tbr = firstFmt?.tbr,
+                fps = firstFmt?.fps,
+            )
+        return XiaohongshuParsed(
+            videoInfo = info,
+            backupMap = backupMap,
+            originVideoUrl = originVideoUrl,
+            durationSec = resolvedDurationSec,
+        )
+    }
+
+    private fun probeXiaohongshuOrigin(
+        client: OkHttpClient,
+        originUrl: String,
+        taskKey: String?,
+    ): ProbedMedia? {
+        val probeClient =
+            client
+                .newBuilder()
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .build()
+        val httpUrl = runCatching { validateHttpUrl(upgradeToHttps(originUrl)) }.getOrNull()
+            ?: return null
+        val req =
+            Request.Builder()
+                .url(httpUrl)
+                .header("User-Agent", MOBILE_USER_AGENT)
+                .header("Range", "bytes=0-15")
+                .get()
+                .build()
+        val call = probeClient.newCall(req)
+        registerCall(taskKey, call)
+        return try {
+            call.execute().use { resp ->
+                if (resp.code != 206 && resp.code != 200) return@use null
+                val finalUrl = upgradeToHttps(resp.request.url.toString())
+                if (!isValidHttpUrlString(finalUrl)) return@use null
+                val crTotal =
+                    resp.header("Content-Range")?.let {
+                        CONTENT_RANGE_TOTAL_REGEX.find(it)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                    }
+                val size =
+                    crTotal
+                        ?: if (resp.code == 200) {
+                            resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                        } else {
+                            -1L
+                        }
+                val body = resp.body ?: return@use null
+                val buf = ByteArray(16)
+                var read = 0
+                val input = body.byteStream()
+                while (read < buf.size) {
+                    val n = input.read(buf, read, buf.size - read)
+                    if (n <= 0) break
+                    read += n
+                }
+                if (resp.code == 200 && size > 64L * 1024L) {
+                    call.cancel()
+                }
+                if (read < 8 || !containsFtypSignature(buf, read) || size <= 0L) {
+                    return@use null
+                }
+                ProbedMedia(finalUrl = finalUrl, fileSize = size)
+            }
+        } catch (e: IOException) {
+            if (call.isCanceled()) throw YoutubeDL.CanceledException()
+            null
+        } finally {
+            unregisterCall(taskKey, call)
+        }
+    }
+
+    private fun containsFtypSignature(buf: ByteArray, length: Int): Boolean {
+        if (length < 4) return false
+        for (i in 0..length - 4) {
+            if (
+                buf[i] == 0x66.toByte() &&
+                    buf[i + 1] == 0x74.toByte() &&
+                    buf[i + 2] == 0x79.toByte() &&
+                    buf[i + 3] == 0x70.toByte()
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     fun selectFormatForDownload(videoInfo: VideoInfo, preferences: DownloadPreferences): Format? {
