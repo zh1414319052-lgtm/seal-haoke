@@ -15,7 +15,7 @@
   - **签名 / Signature**：APK Signature Scheme v2 + v3，`RSA-4096`（`CN=Haoke Tools, OU=Seal, O=Haoke, C=CN`）
   - **证书 SHA-256**：`19b7b7792e7cdeacf738d02299a7fe3174a7a80f18ae66c4f6d77549fe5a93e0`
 - **开源协议 / License**：GNU General Public License v3.0（详见 [LICENSE](LICENSE)）
-- **统一公开入口 / Download & Info**：[浩科工具站 (haoke.org)](https://www.haoke.org)
+- **统一公开入口 / Download & Info**：[海豹视频下载 - 浩科工具站](https://www.haoke.org/software/17b11b1a2edf635b)
 
 ## 相对上游的主要改动（2026-12-19）
 

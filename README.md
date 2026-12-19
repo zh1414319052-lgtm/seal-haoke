@@ -1,4 +1,4 @@
-> **海豹视频下载（Seal 浩科优化版 / Haoke Edition）**：本仓库为基于 [JunkFood02/Seal](https://github.com/JunkFood02/Seal)（`GPL-3.0`）二次优化的对应修改源码，当前版本 `2.0.0-alpha.5-haoke.7`（`com.junkfood.seal.haoke`），非上游官方发布。中英文改动说明、校验哈希与统一公开入口见 **[README_HAOKE.md](README_HAOKE.md)** 与 [浩科工具站 (haoke.org)](https://www.haoke.org)。以下为保留的上游原版说明：
+> **海豹视频下载（Seal 浩科优化版 / Haoke Edition）**：本仓库为基于 [JunkFood02/Seal](https://github.com/JunkFood02/Seal)（`GPL-3.0`）二次优化的对应修改源码，当前版本 `2.0.0-alpha.5-haoke.7`（`com.junkfood.seal.haoke`），非上游官方发布。中英文改动说明、校验哈希与统一公开入口见 **[README_HAOKE.md](README_HAOKE.md)** 与 [海豹视频下载 - 浩科工具站](https://www.haoke.org/software/17b11b1a2edf635b)。以下为保留的上游原版说明：
 
 <div align="center">
 
